@@ -1,0 +1,10 @@
+{
+  "TotalRegisteredLanguages": 53,
+  "NativeGrammarAssetsFound": 53,
+  "NativeGrammarsSuccessfullyLoaded": 53,
+  "NativeAstsVerified": 53,
+  "ManagedStructuralParsers": 0,
+  "GenericManagedFallbacks": 0,
+  "CompilerGradeSemanticLanguages": 1,
+  "DeepSemanticLanguages": 0
+}

@@ -1,0 +1,195 @@
+using System.ComponentModel;
+using System.Text.Json;
+using CodexEngine.Core;
+using CodexEngine.Learning;
+using CodexEngine.Parser;
+using CodexEngine.Sentinel;
+using ModelContextProtocol.Server;
+
+namespace CodexEngine.Mcp;
+
+/// <summary>
+/// Exposes MCP Resources providing contextual data to AI agents.
+/// Design rationale: MCP resources expose project status and active struggle signals as read-only resource URIs.
+/// </summary>
+[McpServerResourceType]
+public class CodexMcpResources
+{
+    private readonly TendencyStore _tendencyStore;
+    private readonly DebuggingSentinel _sentinel;
+    private readonly CodexConfig _config;
+    private readonly EngineeringCognitiveCore _cognitiveCore;
+    private readonly CodeGraphAnalyzer _codeGraph;
+    private readonly McpSelfVerificationEngine _verificationEngine;
+
+    public CodexMcpResources(
+        TendencyStore tendencyStore,
+        DebuggingSentinel sentinel,
+        CodexConfig config,
+        EngineeringCognitiveCore? cognitiveCore = null,
+        CodeGraphAnalyzer? codeGraph = null,
+        McpSelfVerificationEngine? verificationEngine = null)
+    {
+        _tendencyStore = tendencyStore ?? throw new ArgumentNullException(nameof(tendencyStore));
+        _sentinel = sentinel ?? throw new ArgumentNullException(nameof(sentinel));
+        _config = config ?? throw new ArgumentNullException(nameof(config));
+        _cognitiveCore = cognitiveCore ?? new EngineeringCognitiveCore();
+        _codeGraph = codeGraph ?? new CodeGraphAnalyzer();
+        _verificationEngine = verificationEngine ?? new McpSelfVerificationEngine(new ServiceCollection().BuildServiceProvider());
+    }
+
+    private string? _cachedTendenciesJson;
+    private DateTime _cachedTendenciesTime = DateTime.MinValue;
+
+    [McpServerResource(UriTemplate = "tendencies://project", Name = "Project Tendencies", MimeType = "application/json")]
+    [Description("Provides developer tendency profiles filtered for confidence >= 20.")]
+    public string GetProjectTendencies()
+    {
+        if (_cachedTendenciesJson != null && (DateTime.UtcNow - _cachedTendenciesTime).TotalSeconds < 5)
+        {
+            return _cachedTendenciesJson;
+        }
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'tendencies://project'");
+        string scope = CodexConfig.ResolveDeveloperScope(_config.ProjectPath ?? Directory.GetCurrentDirectory(), _config);
+        var tendencies = _tendencyStore.GetTendencyProfile(scope);
+
+        var data = new
+        {
+            Scope = scope,
+            Tendencies = tendencies,
+            Timestamp = DateTime.UtcNow
+        };
+
+        _cachedTendenciesJson = JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+        _cachedTendenciesTime = DateTime.UtcNow;
+        return _cachedTendenciesJson;
+    }
+
+    [McpServerResource(UriTemplate = "codex://tendencies", Name = "Codex Tendencies Alias", MimeType = "application/json")]
+    [Description("Provides developer tendency profiles filtered for confidence >= 20 (Alias).")]
+    public string GetCodexTendencies()
+    {
+        return GetProjectTendencies();
+    }
+
+    [McpServerResource(UriTemplate = "sentinel://struggling", Name = "Struggling Signals", MimeType = "application/json")]
+    [Description("Provides active struggle signals reported by DebuggingSentinel.")]
+    public string GetStrugglingSignals()
+    {
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'sentinel://struggling'");
+        var struggles = _sentinel.GetStruggles();
+
+        var data = new
+        {
+            StrugglingCount = struggles.Count,
+            Struggles = struggles,
+            Timestamp = DateTime.UtcNow
+        };
+
+        return JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>
+    /// Exposes active struggle streak metric including intensity and high struggle status.
+    /// Design rationale: Read-only resource URI exposing clamped intensity and active struggle state to connected AI models.
+    /// </summary>
+    [McpServerResource(UriTemplate = "struggling://active-streak", Name = "Active Struggle Streak", MimeType = "application/json")]
+    [Description("Provides active struggle streak metric including ActiveSignals, SessionMinutes, StruggleIntensity, and IsHighStruggle.")]
+    public string GetActiveStruggleStreak()
+    {
+        var metric = _sentinel.GetStruggleIntensityMetric();
+        EngineLogStream.Log($"[MCP RESOURCE] AI Reading resource 'struggling://active-streak' (Intensity: {metric.StruggleIntensity:F2}, HighStruggle: {metric.IsHighStruggle})");
+        return JsonSerializer.Serialize(metric, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    [McpServerResource(UriTemplate = "cognitive://verdicts", Name = "Cognitive Verdicts", MimeType = "application/json")]
+    [Description("Provides active code claim verdicts generated by the Engineering Cognitive Core.")]
+    public string GetCognitiveVerdicts()
+    {
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'cognitive://verdicts'");
+        var verdicts = _cognitiveCore.KnowledgeGraph.GetAllVerdicts();
+        
+        var data = new
+        {
+            VerdictsCount = verdicts.Count,
+            Verdicts = verdicts,
+            Timestamp = DateTime.UtcNow
+        };
+
+        return JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    [McpServerResource(UriTemplate = "cognitive://correlated_verdicts", Name = "Correlated Verdicts", MimeType = "application/json")]
+    [Description("Provides Layer 14 runtime-correlated verdicts combining static analysis with actual MCP execution observations. FinalStatus reflects both static evidence and runtime reality.")]
+    public string GetCorrelatedVerdicts()
+    {
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'cognitive://correlated_verdicts'");
+        var correlated = _cognitiveCore.CorrelatedVerdicts;
+
+        var data = new
+        {
+            CorrelatedCount = correlated.Count,
+            CorrelatedVerdicts = correlated,
+            Summary = new
+            {
+                Confirmed = correlated.Count(v => v.FinalStatus == "CONFIRMED"),
+                Probable = correlated.Count(v => v.FinalStatus == "PROBABLE"),
+                Contradicted = correlated.Count(v => v.FinalStatus == "CONTRADICTED"),
+                Unproven = correlated.Count(v => v.FinalStatus == "UNPROVEN")
+            },
+            Timestamp = DateTime.UtcNow
+        };
+
+        return JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    [McpServerResource(UriTemplate = "cognitive://provenance", Name = "Verifiable Provenance Chains", MimeType = "application/json")]
+    [Description("Provides cryptographic and structural provenance chains linking verdicts to the exact source file hash and AST location coordinates.")]
+    public string GetVerifiableProvenance(string? verdictId = null)
+    {
+        EngineLogStream.Log($"[MCP RESOURCE] AI Reading resource 'cognitive://provenance' (VerdictId: {verdictId ?? "ALL"})");
+        var verdicts = _cognitiveCore.KnowledgeGraph.GetAllVerdicts();
+        
+        if (verdictId != null)
+        {
+            var match = verdicts.FirstOrDefault(v => v.VerdictId.Equals(verdictId, StringComparison.OrdinalIgnoreCase));
+            if (match != null)
+            {
+                return JsonSerializer.Serialize(new
+                {
+                    VerdictId = match.VerdictId,
+                    LanguageId = match.LanguageId,
+                    ProvenanceChain = match.ProvenanceChain,
+                    VerifyIntegrity = match.ProvenanceChain?.VerifyIntegrity() ?? false,
+                    Timestamp = DateTime.UtcNow
+                }, new JsonSerializerOptions { WriteIndented = true });
+            }
+            return $"{{\"Error\": \"Verdict with ID '{verdictId}' not found.\"}}";
+        }
+
+        var allProvenance = verdicts
+            .Select(v => new { v.VerdictId, v.ProvenanceChain, VerifyIntegrity = v.ProvenanceChain?.VerifyIntegrity() ?? false })
+            .ToList();
+
+        return JsonSerializer.Serialize(allProvenance, new JsonSerializerOptions { WriteIndented = true });
+     }
+
+    [McpServerResource(UriTemplate = "cognitive://code_graph", Name = "Incremental Code Graph", MimeType = "application/json")]
+    [Description("Provides GCN node importance rankings, node dependency connections, and density indicators for the project.")]
+    public string GetCodeGraph()
+    {
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'cognitive://code_graph'");
+        var graphResult = _codeGraph.AnalyzeGraph();
+        return JsonSerializer.Serialize(graphResult, new JsonSerializerOptions { WriteIndented = true });
+     }
+
+    [McpServerResource(UriTemplate = "cognitive://mcp_health", Name = "MCP Server Live Health Report", MimeType = "application/json")]
+    [Description("Provides dynamic health diagnostics and latencies of all internal DI services, databases, and resource generators.")]
+    public string GetMcpHealth()
+    {
+        EngineLogStream.Log("[MCP RESOURCE] AI Reading resource 'cognitive://mcp_health'");
+        var report = _verificationEngine.RunDiagnosticSweep();
+        return JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
+    }
+}
+

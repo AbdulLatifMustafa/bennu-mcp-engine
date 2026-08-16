@@ -1,0 +1,15 @@
+node_modules
+build
+/*.wgsl
+/*.txt
+/parser.exp
+/parser.lib
+/parser.obj
+/scanner.obj
+target
+Cargo.lock
+package-lock.json
+/src/scanner.o
+/src/parser.o
+/src/libtree-sitter-wgsl.dll
+/src/libtree-sitter-wgsl.so

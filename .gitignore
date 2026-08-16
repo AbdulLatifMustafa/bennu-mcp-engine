@@ -1,0 +1,38 @@
+# .NET Build Artifacts
+bin/
+obj/
+publish_out/
+Bennu-Release/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# IDE & Editor Local Configurations
+.vs/
+.vscode/mcp.json
+.cursor/mcp.json
+.idea/mcp.json
+.gemini/mcp.json
+
+# Tests & Benchmarks
+tests/
+test_samples/
+Benchmark/
+test.*
+test_*.*
+
+# Local Databases & Logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+Log/
+logs/
+failed_db_writes.log
+
+# Temporary Scratch & Artifacts
+scratch/
+backups/
+reports/

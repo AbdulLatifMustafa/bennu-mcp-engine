@@ -1,0 +1,13 @@
+{
+  "TotalRegistered": 53,
+  "NotInstalled": 0,
+  "AssetFound": 0,
+  "LoadFailed": 0,
+  "SymbolMissing": 0,
+  "AbiIncompatible": 0,
+  "ParserCreationFailed": 0,
+  "ParseFailed": 0,
+  "NativeAstVerified": 53,
+  "PlatformOS": "Microsoft Windows 10.0.19045",
+  "PlatformArch": "X64"
+}

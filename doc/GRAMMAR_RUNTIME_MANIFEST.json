@@ -1,0 +1,576 @@
+[
+  {
+    "language": "bash",
+    "grammar": "bash",
+    "library": "tree-sitter-bash.dll",
+    "symbol": "tree_sitter_bash",
+    "extensions": [
+      ".sh",
+      ".bash",
+      ".zsh"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "c",
+    "grammar": "c",
+    "library": "tree-sitter-c.dll",
+    "symbol": "tree_sitter_c",
+    "extensions": [
+      ".c",
+      ".h"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "clojure",
+    "grammar": "clojure",
+    "library": "tree-sitter-clojure.dll",
+    "symbol": "tree_sitter_clojure",
+    "extensions": [
+      ".clj",
+      ".cljs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "cmake",
+    "grammar": "cmake",
+    "library": "tree-sitter-cmake.dll",
+    "symbol": "tree_sitter_cmake",
+    "extensions": [
+      ".cmake"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "cpp",
+    "grammar": "cpp",
+    "library": "tree-sitter-cpp.dll",
+    "symbol": "tree_sitter_cpp",
+    "extensions": [
+      ".cpp",
+      ".cc",
+      ".cxx",
+      ".hpp",
+      ".hh"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "csharp",
+    "grammar": "c_sharp",
+    "library": "tree-sitter-c_sharp.dll",
+    "symbol": "tree_sitter_c_sharp",
+    "extensions": [
+      ".cs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "css",
+    "grammar": "css",
+    "library": "tree-sitter-css.dll",
+    "symbol": "tree_sitter_css",
+    "extensions": [
+      ".css",
+      ".scss",
+      ".less"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "dart",
+    "grammar": "dart",
+    "library": "tree-sitter-dart.dll",
+    "symbol": "tree_sitter_dart",
+    "extensions": [
+      ".dart"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "dockerfile",
+    "grammar": "dockerfile",
+    "library": "tree-sitter-dockerfile.dll",
+    "symbol": "tree_sitter_dockerfile",
+    "extensions": [
+      "dockerfile"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "elixir",
+    "grammar": "elixir",
+    "library": "tree-sitter-elixir.dll",
+    "symbol": "tree_sitter_elixir",
+    "extensions": [
+      ".ex",
+      ".exs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "elm",
+    "grammar": "elm",
+    "library": "tree-sitter-elm.dll",
+    "symbol": "tree_sitter_elm",
+    "extensions": [
+      ".elm"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "erlang",
+    "grammar": "erlang",
+    "library": "tree-sitter-erlang.dll",
+    "symbol": "tree_sitter_erlang",
+    "extensions": [
+      ".erl",
+      ".hrl"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "fortran",
+    "grammar": "fortran",
+    "library": "tree-sitter-fortran.dll",
+    "symbol": "tree_sitter_fortran",
+    "extensions": [
+      ".f90",
+      ".f03",
+      ".f"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "fsharp",
+    "grammar": "fsharp",
+    "library": "tree-sitter-fsharp.dll",
+    "symbol": "tree_sitter_fsharp",
+    "extensions": [
+      ".fs",
+      ".fsi",
+      ".fsx"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "glsl",
+    "grammar": "glsl",
+    "library": "tree-sitter-glsl.dll",
+    "symbol": "tree_sitter_glsl",
+    "extensions": [
+      ".glsl",
+      ".vert",
+      ".frag"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "go",
+    "grammar": "go",
+    "library": "tree-sitter-go.dll",
+    "symbol": "tree_sitter_go",
+    "extensions": [
+      ".go"
+    ],
+    "runtimeStatus": "NATIVE_AST_VERIFIED"
+  },
+  {
+    "language": "graphql",
+    "grammar": "graphql",
+    "library": "tree-sitter-graphql.dll",
+    "symbol": "tree_sitter_graphql",
+    "extensions": [
+      ".graphql",
+      ".gql"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "groovy",
+    "grammar": "groovy",
+    "library": "tree-sitter-groovy.dll",
+    "symbol": "tree_sitter_groovy",
+    "extensions": [
+      ".groovy",
+      ".gvy"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "haskell",
+    "grammar": "haskell",
+    "library": "tree-sitter-haskell.dll",
+    "symbol": "tree_sitter_haskell",
+    "extensions": [
+      ".hs",
+      ".lhs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "html",
+    "grammar": "html",
+    "library": "tree-sitter-html.dll",
+    "symbol": "tree_sitter_html",
+    "extensions": [
+      ".html",
+      ".htm"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "java",
+    "grammar": "java",
+    "library": "tree-sitter-java.dll",
+    "symbol": "tree_sitter_java",
+    "extensions": [
+      ".java",
+      ".jav"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "javascript",
+    "grammar": "javascript",
+    "library": "tree-sitter-javascript.dll",
+    "symbol": "tree_sitter_javascript",
+    "extensions": [
+      ".js",
+      ".jsx",
+      ".mjs",
+      ".cjs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "json",
+    "grammar": "json",
+    "library": "tree-sitter-json.dll",
+    "symbol": "tree_sitter_json",
+    "extensions": [
+      ".json"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "julia",
+    "grammar": "julia",
+    "library": "tree-sitter-julia.dll",
+    "symbol": "tree_sitter_julia",
+    "extensions": [
+      ".jl"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "kotlin",
+    "grammar": "kotlin",
+    "library": "tree-sitter-kotlin.dll",
+    "symbol": "tree_sitter_kotlin",
+    "extensions": [
+      ".kt",
+      ".kts"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "latex",
+    "grammar": "latex",
+    "library": "tree-sitter-latex.dll",
+    "symbol": "tree_sitter_latex",
+    "extensions": [
+      ".tex"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "lisp",
+    "grammar": "commonlisp",
+    "library": "tree-sitter-commonlisp.dll",
+    "symbol": "tree_sitter_commonlisp",
+    "extensions": [
+      ".lisp",
+      ".lsp"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "lua",
+    "grammar": "lua",
+    "library": "tree-sitter-lua.dll",
+    "symbol": "tree_sitter_lua",
+    "extensions": [
+      ".lua"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "markdown",
+    "grammar": "markdown",
+    "library": "tree-sitter-markdown.dll",
+    "symbol": "tree_sitter_markdown",
+    "extensions": [
+      ".md",
+      ".markdown"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "nix",
+    "grammar": "nix",
+    "library": "tree-sitter-nix.dll",
+    "symbol": "tree_sitter_nix",
+    "extensions": [
+      ".nix"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "objc",
+    "grammar": "objc",
+    "library": "tree-sitter-objc.dll",
+    "symbol": "tree_sitter_objc",
+    "extensions": [
+      ".m",
+      ".mm"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "ocaml",
+    "grammar": "ocaml",
+    "library": "tree-sitter-ocaml.dll",
+    "symbol": "tree_sitter_ocaml",
+    "extensions": [
+      ".ml",
+      ".mli"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "pascal",
+    "grammar": "pascal",
+    "library": "tree-sitter-pascal.dll",
+    "symbol": "tree_sitter_pascal",
+    "extensions": [
+      ".pas",
+      ".pp"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "perl",
+    "grammar": "perl",
+    "library": "tree-sitter-perl.dll",
+    "symbol": "tree_sitter_perl",
+    "extensions": [
+      ".pl",
+      ".pm"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "php",
+    "grammar": "php",
+    "library": "tree-sitter-php.dll",
+    "symbol": "tree_sitter_php",
+    "extensions": [
+      ".php",
+      ".phtml"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "powershell",
+    "grammar": "powershell",
+    "library": "tree-sitter-powershell.dll",
+    "symbol": "tree_sitter_powershell",
+    "extensions": [
+      ".ps1",
+      ".psm1"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "protobuf",
+    "grammar": "protobuf",
+    "library": "tree-sitter-protobuf.dll",
+    "symbol": "tree_sitter_protobuf",
+    "extensions": [
+      ".proto"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "python",
+    "grammar": "python",
+    "library": "tree-sitter-python.dll",
+    "symbol": "tree_sitter_python",
+    "extensions": [
+      ".py",
+      ".pyw",
+      ".ipynb"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "r",
+    "grammar": "r",
+    "library": "tree-sitter-r.dll",
+    "symbol": "tree_sitter_r",
+    "extensions": [
+      ".r",
+      ".R"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "ruby",
+    "grammar": "ruby",
+    "library": "tree-sitter-ruby.dll",
+    "symbol": "tree_sitter_ruby",
+    "extensions": [
+      ".rb",
+      ".rake"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "rust",
+    "grammar": "rust",
+    "library": "tree-sitter-rust.dll",
+    "symbol": "tree_sitter_rust",
+    "extensions": [
+      ".rs"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "scala",
+    "grammar": "scala",
+    "library": "tree-sitter-scala.dll",
+    "symbol": "tree_sitter_scala",
+    "extensions": [
+      ".scala",
+      ".sc"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "solidity",
+    "grammar": "solidity",
+    "library": "tree-sitter-solidity.dll",
+    "symbol": "tree_sitter_solidity",
+    "extensions": [
+      ".sol"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "sql",
+    "grammar": "sql",
+    "library": "tree-sitter-sql.dll",
+    "symbol": "tree_sitter_sql",
+    "extensions": [
+      ".sql"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "swift",
+    "grammar": "swift",
+    "library": "tree-sitter-swift.dll",
+    "symbol": "tree_sitter_swift",
+    "extensions": [
+      ".swift"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "toml",
+    "grammar": "toml",
+    "library": "tree-sitter-toml.dll",
+    "symbol": "tree_sitter_toml",
+    "extensions": [
+      ".toml"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "typescript",
+    "grammar": "typescript",
+    "library": "tree-sitter-typescript.dll",
+    "symbol": "tree_sitter_typescript",
+    "extensions": [
+      ".ts",
+      ".tsx"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "verilog",
+    "grammar": "verilog",
+    "library": "tree-sitter-verilog.dll",
+    "symbol": "tree_sitter_verilog",
+    "extensions": [
+      ".v",
+      ".sv"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "vhdl",
+    "grammar": "vhdl",
+    "library": "tree-sitter-vhdl.dll",
+    "symbol": "tree_sitter_vhdl",
+    "extensions": [
+      ".vhd",
+      ".vhdl"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "vim",
+    "grammar": "vim",
+    "library": "tree-sitter-vim.dll",
+    "symbol": "tree_sitter_vim",
+    "extensions": [
+      ".vim"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "wgsl",
+    "grammar": "wgsl",
+    "library": "tree-sitter-wgsl.dll",
+    "symbol": "tree_sitter_wgsl",
+    "extensions": [
+      ".wgsl"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "yaml",
+    "grammar": "yaml",
+    "library": "tree-sitter-yaml.dll",
+    "symbol": "tree_sitter_yaml",
+    "extensions": [
+      ".yaml",
+      ".yml"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  },
+  {
+    "language": "zig",
+    "grammar": "zig",
+    "library": "tree-sitter-zig.dll",
+    "symbol": "tree_sitter_zig",
+    "extensions": [
+      ".zig"
+    ],
+    "runtimeStatus": "NOT_INSTALLED"
+  }
+]
