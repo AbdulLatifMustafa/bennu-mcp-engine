@@ -302,15 +302,17 @@ function process(u) return nil end"
             manifestList.Add(entry);
         }
 
-        // Write files to workspace root
+        // Write generated deployment manifests into reports/ (or baseDir fallback)
+        string reportsDir = Path.Combine(workspaceRoot, "reports");
+        try { Directory.CreateDirectory(reportsDir); } catch { reportsDir = workspaceRoot; }
         var opts = new JsonSerializerOptions { WriteIndented = true };
 
         // 1. GRAMMAR_RUNTIME_MANIFEST.json
-        File.WriteAllText(Path.Combine(workspaceRoot, "GRAMMAR_RUNTIME_MANIFEST.json"),
+        File.WriteAllText(Path.Combine(reportsDir, "GRAMMAR_RUNTIME_MANIFEST.json"),
             JsonSerializer.Serialize(manifestList, opts));
 
         // 2. NATIVE_AST_VERIFICATION_MATRIX.json
-        File.WriteAllText(Path.Combine(workspaceRoot, "NATIVE_AST_VERIFICATION_MATRIX.json"),
+        File.WriteAllText(Path.Combine(reportsDir, "NATIVE_AST_VERIFICATION_MATRIX.json"),
             JsonSerializer.Serialize(evidenceList, opts));
 
         // 3. NATIVE_GRAMMAR_DEPLOYMENT_REPORT.json
@@ -328,7 +330,7 @@ function process(u) return nil end"
             PlatformOS = RuntimeInformation.OSDescription,
             PlatformArch = processArch
         };
-        File.WriteAllText(Path.Combine(workspaceRoot, "NATIVE_GRAMMAR_DEPLOYMENT_REPORT.json"),
+        File.WriteAllText(Path.Combine(reportsDir, "NATIVE_GRAMMAR_DEPLOYMENT_REPORT.json"),
             JsonSerializer.Serialize(reportObj, opts));
 
         // 4. NATIVE_GRAMMAR_DEPLOYMENT_REPORT.md
@@ -356,7 +358,7 @@ function process(u) return nil end"
             reportMd.AppendLine($"| `{ev.language}` | `{Path.GetFileName(ev.libraryPath)}` | `{ev.sha256Hash.Substring(0, 10)}...` | {ev.binaryArchitecture} | `{ev.exportSymbol}` | {ev.parserCreated} | {ev.parseSucceeded} | `{ev.rootNodeType}` | {ev.childNodeCount} | {ev.maxAstDepth} |");
         }
 
-        File.WriteAllText(Path.Combine(workspaceRoot, "NATIVE_GRAMMAR_DEPLOYMENT_REPORT.md"), reportMd.ToString());
+        File.WriteAllText(Path.Combine(reportsDir, "NATIVE_GRAMMAR_DEPLOYMENT_REPORT.md"), reportMd.ToString());
     }
 
     private static string BuildLibraryName(string grammarName)

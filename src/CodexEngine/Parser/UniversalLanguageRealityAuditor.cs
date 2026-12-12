@@ -256,21 +256,23 @@ public class UniversalLanguageRealityAuditor
 
     private void GenerateReports(IReadOnlyList<AuditLanguageResult> results)
     {
-        // Find workspace root
-        string dir = AppContext.BaseDirectory;
-        var di = new DirectoryInfo(dir);
+        string baseDir = AppContext.BaseDirectory;
+        string workspaceRoot = baseDir;
+        var di = new DirectoryInfo(baseDir);
         while (di != null)
         {
             if (di.GetFiles("*.sln").Any() || di.GetDirectories(".git").Any())
             {
-                dir = di.FullName;
+                workspaceRoot = di.FullName;
                 break;
             }
             di = di.Parent!;
         }
 
+        string reportsDir = Path.Combine(workspaceRoot, "reports");
+        Directory.CreateDirectory(reportsDir);
+
         string json = JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(Path.Combine(dir, "REALITY_REPORT.json"), json);
 
         int compilerGrade = results.Count(r => r.LevelClassification == "COMPILER_GRADE_SEMANTIC_INTELLIGENCE");
         int partial       = results.Count(r => r.LevelClassification == "PARTIAL_SEMANTIC_INTELLIGENCE");
@@ -301,8 +303,12 @@ public class UniversalLanguageRealityAuditor
         }
 
         string content = sb.ToString();
-        File.WriteAllText(Path.Combine(dir, "REALITY_REPORT.md"), content);
-        File.WriteAllText(Path.Combine(dir, "LANGUAGE_CAPABILITY_MATRIX.md"), content);
-        File.WriteAllText(Path.Combine(dir, "BACKEND_SEMANTIC_AUDIT.md"), content);
+        foreach (string dir in new[] { baseDir, reportsDir }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            File.WriteAllText(Path.Combine(dir, "REALITY_REPORT.json"), json);
+            File.WriteAllText(Path.Combine(dir, "REALITY_REPORT.md"), content);
+            File.WriteAllText(Path.Combine(dir, "LANGUAGE_CAPABILITY_MATRIX.md"), content);
+            File.WriteAllText(Path.Combine(dir, "BACKEND_SEMANTIC_AUDIT.md"), content);
+        }
     }
 }

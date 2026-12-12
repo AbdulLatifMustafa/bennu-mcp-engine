@@ -1,16 +1,18 @@
-# ==============================================================================
+﻿# ==============================================================================
 # Bennu MCP Server — Automated Clean Build & Release Script (publish.ps1)
 # ==============================================================================
 
+param(
+    [string]$TargetDeployDir = (Join-Path $PSScriptRoot "dist\bennu-win-x64"),
+    [switch]$SelfContained
+)
+
 $ErrorActionPreference = "Stop"
 
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Definition
-$SolutionDir = $ScriptDir
+$SolutionDir = $PSScriptRoot
+$SolutionFile = Join-Path $SolutionDir "CodexEngine.sln"
 $ProjectFile = Join-Path $SolutionDir "src\CodexEngine\CodexEngine.csproj"
-$TestProjectFile = Join-Path $SolutionDir "tests\CodexEngine.Tests\CodexEngine.Tests.csproj"
 $LibSourceDir = Join-Path $SolutionDir "lib"
-
-$TargetDeployDir = "C:\Users\BodyBoy\Desktop\Bennu"
 $TempPublishDir = Join-Path $SolutionDir "publish_out\single_file"
 
 Write-Host "======================================================================" -ForegroundColor Cyan
@@ -23,7 +25,7 @@ Stop-Process -Name "Bennu" -Force -ErrorAction SilentlyContinue
 
 # 2. Run Test Suite
 Write-Host "`n[Step 2/6] Running Unit & Integration Test Suite..." -ForegroundColor Yellow
-dotnet test $TestProjectFile -c Release
+dotnet test $SolutionFile -c Release
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERROR] Test suite failed! Build aborted." -ForegroundColor Red
     exit 1
@@ -38,7 +40,8 @@ if (Test-Path $TempPublishDir) {
 
 # 4. Perform Single-File Release Publish
 Write-Host "`n[Step 4/6] Publishing Single-File Release Binary..." -ForegroundColor Yellow
-dotnet publish $ProjectFile -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $TempPublishDir
+$scFlag = if ($SelfContained) { "true" } else { "false" }
+dotnet publish $ProjectFile -c Release -r win-x64 --self-contained $scFlag -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $TempPublishDir
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[ERROR] Single-file publish failed! Build aborted." -ForegroundColor Red
     exit 1
@@ -115,7 +118,7 @@ if ($line1 -and $line1.StartsWith("Content-Length:")) {
 }
 
 Write-Host "`n======================================================================" -ForegroundColor Green
-Write-Host "  Bennu MCP Server Published Successfully to Desktop\Bennu!           " -ForegroundColor Green
+Write-Host "  Bennu MCP Server Published Successfully!                              " -ForegroundColor Green
 Write-Host "======================================================================" -ForegroundColor Green
 Write-Host "Target Folder: $TargetDeployDir" -ForegroundColor White
 Write-Host "Executable:    $DeployedExe" -ForegroundColor White

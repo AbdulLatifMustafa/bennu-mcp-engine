@@ -407,23 +407,21 @@ public class TreeSitterLibraryRealityAuditor
         List<GrammarRuntimeEvidence> grammars,
         List<SemanticCapabilityEvidence> semantics)
     {
-        // Find workspace root — prefer .sln/.git, fallback to exe directory
+        // Write generated reports into <workspace>/reports/ so the repository root remains clean
         string exeDir = AppContext.BaseDirectory;
-        string outDir = exeDir; // default: same folder as exe
+        string workspaceRoot = exeDir;
         var di = new DirectoryInfo(exeDir);
         while (di != null)
         {
             if (di.GetFiles("*.sln").Any() || di.GetDirectories(".git").Any())
             {
-                outDir = di.FullName;
+                workspaceRoot = di.FullName;
                 break;
             }
             di = di.Parent!;
         }
-        // If exe has a 'reports' sibling directory, write there so reports stay organized
-        string reportsDir = Path.Combine(exeDir, "reports");
-        if (Directory.Exists(reportsDir))
-            outDir = reportsDir;
+        string outDir = Path.Combine(workspaceRoot, "reports");
+        Directory.CreateDirectory(outDir);
 
         var opts = new JsonSerializerOptions { WriteIndented = true };
 

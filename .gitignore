@@ -3,10 +3,13 @@ bin/
 obj/
 publish_out/
 Bennu-Release/
+dist/
+TestResults/
 *.user
 *.suo
 *.userosscache
 *.sln.docstates
+*.trx
 
 # IDE & Editor Local Configurations
 .vs/
@@ -16,12 +19,16 @@ Bennu-Release/
 .idea/mcp.json
 .gemini/mcp.json
 
-# Tests & Benchmarks
-tests/
+# Scratch & Benchmarks (keep tests/ tracked so CodexEngine.sln builds & tests cleanly)
 test_samples/
 Benchmark/
 test.*
 test_*.*
+tests/TestSwiftCallEdges.*
+tests/CodexEngine.Tests/BenchmarkAnalyzerTest.cs
+tests/CodexEngine.Tests/LiveBenchmarkTest.cs
+tests/CodexEngine.Tests/LlmProvidersTest.cs
+benchmark_results*
 
 # Local Databases & Logs
 data/

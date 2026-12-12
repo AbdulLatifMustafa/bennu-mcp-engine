@@ -669,11 +669,13 @@ public class ConsumerClass
             dirInfo = dirInfo.Parent;
         }
 
-        // List of directories to write to (both local execution output and workspace root)
+        // Write reports to AppContext.BaseDirectory and <workspaceRoot>/reports (kept out of git root)
+        string reportsDir = Path.Combine(workspaceRoot, "reports");
+        Directory.CreateDirectory(reportsDir);
         var targets = new List<string> { baseDir };
-        if (workspaceRoot != baseDir)
+        if (!string.Equals(reportsDir, baseDir, StringComparison.OrdinalIgnoreCase))
         {
-            targets.Add(workspaceRoot);
+            targets.Add(reportsDir);
         }
 
         foreach (var dir in targets)
