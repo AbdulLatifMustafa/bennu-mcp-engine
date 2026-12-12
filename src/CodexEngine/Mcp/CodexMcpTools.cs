@@ -369,6 +369,8 @@ public class CodexMcpTools
                 }
             }
 
+            RecordMcpNavigation(fullPath, report, content);
+
             return ProjectReportByDetailLevel(report!, detailLevel);
         }
 
@@ -463,6 +465,23 @@ public class CodexMcpTools
         }
 
         return report;
+    }
+
+    private void RecordMcpNavigation(string fullPath, UnifiedIntelligenceReport? report, string? content = null)
+    {
+        if (string.IsNullOrWhiteSpace(fullPath)) return;
+
+        _markovBehavior.RecordVisit(fullPath);
+
+        if (_episodicMemory != null && report != null)
+        {
+            var syms = report.DetectedStylePatterns
+                .Concat(report.SecurityFindings.Select(f => f.RuleId))
+                .Distinct()
+                .ToList();
+            string hash = ShortHasher.ComputeShortHash(content ?? fullPath);
+            _episodicMemory.PushWorkingContext(fullPath, hash, syms);
+        }
     }
 
     [McpServerTool(Name = "get_causal_effects")]
@@ -617,12 +636,7 @@ public class CodexMcpTools
         EngineLogStream.Log("[MCP TOOL CALL] Tracing cross-language boundary linkages...");
         try
         {
-            var frontend = JsonSerializer.Deserialize<UniversalSemanticModel>(frontendModelJson);
-            var backend = JsonSerializer.Deserialize<UniversalSemanticModel>(backendModelJson);
-            if (frontend != null && backend != null)
-            {
-                return _crossLanguageAnalyzer.TraceBoundary(frontend, backend);
-            }
+            return _crossLanguageAnalyzer.TraceContractJson(frontendModelJson, backendModelJson);
         }
         catch (Exception ex)
         {
@@ -892,6 +906,7 @@ public class CodexMcpTools
 
         var report = _pipeline.ProcessFile(fullPath, content, "local");
         if (report == null) return "Analysis returned no result.";
+        RecordMcpNavigation(fullPath, report, content);
 
         var lines = new List<string>
         {

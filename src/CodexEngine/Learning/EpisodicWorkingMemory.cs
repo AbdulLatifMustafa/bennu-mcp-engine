@@ -136,16 +136,46 @@ public class EpisodicWorkingMemory
     }
 
     /// <summary>
-    /// Recalls relevant past episodes by file path or scope.
-    /// Returns results from the in-memory bag (pre-loaded from DB on startup).
+    /// Recalls relevant past episodes AND matching live short-term working memory snapshots by scope, file path, basename, rationale, or symbol.
     /// </summary>
     public IReadOnlyList<EpisodicMemoryEntry> RecallEpisodicEntries(string scopeOrFilePath)
     {
         if (string.IsNullOrWhiteSpace(scopeOrFilePath)) return Array.Empty<EpisodicMemoryEntry>();
 
-        return _episodicMemory
-            .Where(e => e.Scope.Equals(scopeOrFilePath, StringComparison.OrdinalIgnoreCase) ||
-                        e.ChangedFiles.Any(f => f.Contains(scopeOrFilePath, StringComparison.OrdinalIgnoreCase)))
+        string needle = scopeOrFilePath.Trim();
+        var results = _episodicMemory
+            .Where(e => e.Scope.Equals(needle, StringComparison.OrdinalIgnoreCase) ||
+                        e.Rationale.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+                        e.ChangedFiles.Any(f => f.Contains(needle, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+
+        // Include matching active short-term working memory snapshots so ongoing MCP sessions are queryable immediately
+        foreach (var item in _workingMemory)
+        {
+            bool matchFile = item.FilePath.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            bool matchSymbol = item.ActiveSymbols.Any(s => s.Contains(needle, StringComparison.OrdinalIgnoreCase));
+            if (matchFile || matchSymbol)
+            {
+                bool alreadyListed = results.Any(r =>
+                    r.ChangedFiles.Any(f => f.Equals(item.FilePath, StringComparison.OrdinalIgnoreCase)) &&
+                    Math.Abs((r.Timestamp - item.AccessedAt).TotalSeconds) < 2.0);
+                if (!alreadyListed)
+                {
+                    string symInfo = item.ActiveSymbols.Count > 0
+                        ? string.Join(", ", item.ActiveSymbols.Take(5))
+                        : "active analysis";
+                    results.Add(new EpisodicMemoryEntry(
+                        EpisodeId: $"wm_{item.ContentHash[..Math.Min(6, item.ContentHash.Length)]}",
+                        Scope: "working_memory",
+                        Rationale: $"Active context '{System.IO.Path.GetFileName(item.FilePath)}' [{symInfo}]",
+                        ChangedFiles: new[] { item.FilePath },
+                        BuildSuccess: true,
+                        Timestamp: item.AccessedAt));
+                }
+            }
+        }
+
+        return results
             .OrderByDescending(e => e.Timestamp)
             .ToList();
     }

@@ -266,29 +266,33 @@ public class CognitiveReasoningEngine
     }
 
     /// <summary>
-    /// Monte Carlo Tree Search (MCTS) Simulation to rollout candidate trajectory values.
+    /// Deterministic structural lookahead simulation estimating refactoring rollout stability without random hash jitter.
+    /// Rewards concise syntax, low branch nesting, and richer confirmed-feature alignment.
     /// </summary>
-    private double RolloutMctsSimulation(string candidateCode, IReadOnlyList<string> features, double initialQuality, int numSimulations = 20)
+    private static double RolloutMctsSimulation(string candidateCode, IReadOnlyList<string> features, double initialQuality, int horizon = 6)
     {
-        int seed = unchecked((int)DeterministicHash.Fnv1a32(candidateCode));
-        Random rng = new(seed);
-        double totalReward = 0.0;
+        int branchCount = System.Text.RegularExpressions.Regex.Matches(candidateCode ?? "", @"\b(if|for|foreach|while|switch|catch)\b").Count;
+        double complexityDecay = Math.Min(0.18, branchCount * 0.025);
+        double featureSynergy = Math.Min(0.10, features.Count * 0.025);
 
-        for (int s = 0; s < numSimulations; s++)
+        double totalValue = 0.0;
+        double gamma = 0.90;
+        double weightSum = 0.0;
+        double currentDiscount = 1.0;
+
+        for (int depth = 0; depth < horizon; depth++)
         {
-            double simQuality = initialQuality;
-            // Rollout perturbation step
-            double noise = (rng.NextDouble() - 0.5) * 0.1;
-            double depthPenalty = 0.02 * (s % 3);
-            double reward = Math.Clamp(simQuality + noise - depthPenalty, 0.0, 1.0);
-            totalReward += reward;
+            double stepReward = Math.Clamp(initialQuality + featureSynergy - (complexityDecay * (1.0 + depth * 0.08)), 0.05, 1.0);
+            totalValue += currentDiscount * stepReward;
+            weightSum += currentDiscount;
+            currentDiscount *= gamma;
         }
 
-        return totalReward / numSimulations;
+        return totalValue / Math.Max(1e-9, weightSum);
     }
 
     /// <summary>
-    /// Evaluates competing code hypotheses via Softmax Multi-Hypothesis Distribution P(h_k) and MCTS tree search.
+    /// Evaluates competing code hypotheses via Softmax Multi-Hypothesis Distribution P(h_k) and deterministic lookahead simulation.
     /// </summary>
     public CognitiveReasoningResult ReasonOverHypotheses(
         string codeContext,
@@ -299,6 +303,22 @@ public class CognitiveReasoningEngine
         {
             return new CognitiveReasoningResult("none", Array.Empty<CodeHypothesis>(), 0.0, 0.0, "No candidate hypotheses provided");
         }
+
+        // Compute the union of active high-preference developer features present across any candidate
+        // so candidates satisfying MORE confirmed rules strictly outrank partial matches.
+        var activeUnionFeatures = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (devTendencies != null)
+        {
+            foreach (var cand in candidateHypotheses)
+            {
+                foreach (var feat in cand.Features)
+                {
+                    if (devTendencies.TryGetValue(feat, out double p) && p >= 0.55)
+                        activeUnionFeatures[feat] = p;
+                }
+            }
+        }
+        double totalActiveWeight = activeUnionFeatures.Values.Sum();
 
         var qScores = new List<double>();
         var energies = new List<double>();
@@ -327,7 +347,7 @@ public class CognitiveReasoningEngine
                 vScore = 0.85;
             }
 
-            // 2. Developer Baseline Alignment
+            // 2. Coverage-Weighted Developer Baseline Alignment
             double aScore = 0.5;
             if (devTendencies != null && cand.Features.Count > 0)
             {
@@ -341,7 +361,23 @@ public class CognitiveReasoningEngine
                         count++;
                     }
                 }
-                if (count > 0) aScore = sumProb / count;
+                if (count > 0)
+                {
+                    double meanMatch = sumProb / count;
+                    if (totalActiveWeight > 0.0)
+                    {
+                        double coveredWeight = cand.Features
+                            .Where(f => activeUnionFeatures.ContainsKey(f))
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .Sum(f => activeUnionFeatures[f]);
+                        double coverageRecall = coveredWeight / totalActiveWeight;
+                        aScore = (0.35 * meanMatch) + (0.65 * coverageRecall);
+                    }
+                    else
+                    {
+                        aScore = meanMatch;
+                    }
+                }
             }
 
             // 3. Multi-Language Security Evaluation (using Expert Registry + Generic Credential/SQL Scanner)

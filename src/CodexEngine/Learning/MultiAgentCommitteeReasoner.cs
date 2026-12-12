@@ -218,7 +218,7 @@ public class MultiAgentCommitteeReasoner
             else if (finding.Severity.Equals("HIGH", StringComparison.OrdinalIgnoreCase))
                 penalty += 0.35;
             else
-                penalty += 0.10; // Medium/Low/Unspecified
+                penalty += 0.10; // Medium/Low/Unspecified proportional penalty
         }
 
         double secScore = secApprove ? 1.0 : Math.Max(0.1, 1.0 - penalty);
@@ -309,17 +309,33 @@ public class MultiAgentCommitteeReasoner
             f.Severity.Equals("CRITICAL", StringComparison.OrdinalIgnoreCase) || 
             f.Severity.Equals("HIGH", StringComparison.OrdinalIgnoreCase));
 
-        // === Committee Weighted Decision with Hard Security Veto Gate ===
-        double weightedScore = Math.Clamp(votes.Sum(v => v.Score * v.Weight), 0.0, 1.0);
-        
-        bool hasSecurityVeto = hasCriticalOrHighVeto || secScore < 0.5;
+        // === Multi-Criteria Log-Opinion Pool (Weighted Geometric Mean) + Dual Veto Gates ===
+        // Weighted geometric mean prevents a 100% score in one pillar from masking collapsing scores (<50%) in two others.
+        double totalWeight = votes.Sum(v => v.Weight);
+        double logSum = 0.0;
+        foreach (var v in votes)
+        {
+            double normalizedW = v.Weight / Math.Max(1e-9, totalWeight);
+            logSum += normalizedW * Math.Log(Math.Clamp(v.Score, 0.05, 1.0));
+        }
+        double weightedScore = Math.Clamp(Math.Exp(logSum), 0.0, 1.0);
+
+        bool hasSecurityVeto = hasCriticalOrHighVeto || secScore < 0.50;
+        int rejectedCount = votes.Count(v => !v.ApproveProposal);
+        bool hasQuorumVeto = rejectedCount >= 2;
+
         if (hasSecurityVeto)
         {
             // Hard Security Veto Gate: Cap score to max 35% when severe security vulnerabilities exist
             weightedScore = Math.Min(weightedScore, 0.35);
         }
+        else if (hasQuorumVeto)
+        {
+            // Architectural Quorum Veto Gate: Majority of expert agents rejected quality/performance
+            weightedScore = Math.Min(weightedScore, 0.45);
+        }
 
-        bool finalApproved = !hasSecurityVeto && (weightedScore >= 0.50);
+        bool finalApproved = !hasSecurityVeto && !hasQuorumVeto && (weightedScore >= 0.50);
 
         var guidance = new List<string>();
         foreach (var f in dedupedFindings.Take(3))
@@ -338,6 +354,7 @@ public class MultiAgentCommitteeReasoner
             * Detected Language: {detectedLang}
             * Weighted Approval Score: {weightedScore:P0}
             * Security Veto Triggered: {hasSecurityVeto}
+            * Consensus Quorum Veto: {hasQuorumVeto}
             * Final Committee Verdict: {(finalApproved ? "APPROVED" : "REJECTED")}{guidanceBlock}
             """;
 

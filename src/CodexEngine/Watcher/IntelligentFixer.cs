@@ -166,15 +166,33 @@ public class IntelligentFixer
         {
             var syntaxTree = CSharpSyntaxTree.ParseText(code);
             var root = syntaxTree.GetCompilationUnitRoot();
-            var classDecls = root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>().ToList();
+            var classDecls = root.DescendantNodes()
+                .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>()
+                .Where(c => !c.Modifiers.Any(Microsoft.CodeAnalysis.CSharp.SyntaxKind.StaticKeyword) &&
+                            c.BaseList == null)
+                .ToList();
+
             if (classDecls.Count > 0)
             {
-                var tokensToReplace = classDecls.Select(cls => cls.Keyword).ToList();
-                var newRoot = Microsoft.CodeAnalysis.SyntaxNodeExtensions.ReplaceTokens(root, tokensToReplace, (oldToken, _) =>
-                    Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Token(
-                        oldToken.LeadingTrivia,
-                        Microsoft.CodeAnalysis.CSharp.SyntaxKind.RecordKeyword,
-                        oldToken.TrailingTrivia));
+                var newRoot = root.ReplaceNodes(classDecls, (_, cls) =>
+                {
+                    var sf = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.Token(Microsoft.CodeAnalysis.CSharp.SyntaxKind.RecordKeyword)
+                        .WithTrailingTrivia(cls.Keyword.TrailingTrivia);
+                    var recordDecl = Microsoft.CodeAnalysis.CSharp.SyntaxFactory.RecordDeclaration(
+                        cls.AttributeLists,
+                        cls.Modifiers,
+                        sf,
+                        cls.Identifier,
+                        cls.TypeParameterList,
+                        parameterList: null,
+                        baseList: cls.BaseList,
+                        constraintClauses: cls.ConstraintClauses,
+                        openBraceToken: cls.OpenBraceToken,
+                        members: cls.Members,
+                        closeBraceToken: cls.CloseBraceToken,
+                        semicolonToken: cls.SemicolonToken);
+                    return recordDecl.WithTriviaFrom(cls);
+                });
                 return newRoot.ToFullString();
             }
         }

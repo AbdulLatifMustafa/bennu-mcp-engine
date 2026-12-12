@@ -279,4 +279,146 @@ public class IntelligentAssistantRegressionTests
             try { Directory.Delete(tempDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void CommitteeVote_AppliesQuorumVetoWhenPerformanceAndReadabilityFailSimultaneously()
+    {
+        string blockingSpaghetti = """
+            using System.Threading;
+            public class LegacySyncWorker
+            {
+                public int RunSlow(int x)
+                {
+                    Thread.Sleep(500);
+                    if (x > 0) { if (x > 1) { if (x > 2) { if (x > 3) { if (x > 4) { if (x > 5) return x; } } } } }
+                    return 0;
+                }
+            }
+            """;
+
+        var committee = new MultiAgentCommitteeReasoner();
+        var res = committee.EvaluateProposal("adv-blocking", blockingSpaghetti, "LegacySyncWorker.cs");
+
+        Assert.False(res.FinalApproved);
+        Assert.True(res.WeightedApprovalScore <= 0.45);
+        Assert.Contains("Consensus Quorum Veto: True", res.ConsensusSummary);
+    }
+
+    [Fact]
+    public void ReasonOverCodeChanges_PrefersCandidateCoveringMoreConfirmedDeveloperRules()
+    {
+        string bad = "public class ItemDto { public string Id { get; set; } public int Run(int x) { System.Threading.Thread.Sleep(10); return eval(x); } }";
+        string mid = "public class ItemDto { public async System.Threading.Tasks.Task<int> RunAsync(int x) { await System.Threading.Tasks.Task.Yield(); return x; } }";
+        string best = "public record ItemDto(string Id) { public async System.Threading.Tasks.Task<int> RunAsync(int x) { await System.Threading.Tasks.Task.Yield(); return x; } }";
+
+        var engine = new CognitiveReasoningEngine();
+        var profile = new Dictionary<string, double>
+        {
+            ["prefers_record_types"] = 0.95,
+            ["prefers_async_await"] = 0.95
+        };
+
+        var res = engine.ReasonOverHypotheses("ItemDto.cs", new[]
+        {
+            ("Candidate_1", "Blocking", bad, (IReadOnlyList<string>)new[] { "class" }),
+            ("Candidate_2", "Async class", mid, (IReadOnlyList<string>)new[] { "prefers_async_await" }),
+            ("Candidate_3", "Record + async", best, (IReadOnlyList<string>)new[] { "prefers_record_types", "prefers_async_await" })
+        }, profile);
+
+        Assert.Equal("Candidate_3", res.SelectedHypothesisId);
+        var c2 = Assert.Single(res.Hypotheses, h => h.HypothesisId == "Candidate_2");
+        var c3 = Assert.Single(res.Hypotheses, h => h.HypothesisId == "Candidate_3");
+        Assert.True(c3.QScore > c2.QScore, $"Expected Candidate_3 ({c3.QScore:F3}) > Candidate_2 ({c2.QScore:F3})");
+    }
+
+    [Fact]
+    public void MarkovAndEpisodic_ResolveByBasenameAcrossMcpFileNavigations()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "bennu_nav_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string f1 = Path.Combine(tempDir, "OrderController.cs");
+            string f2 = Path.Combine(tempDir, "OrderService.cs");
+            File.WriteAllText(f1, "public class OrderController { }");
+            File.WriteAllText(f2, "public class OrderService { }");
+
+            var config = new CodexConfig { ProjectPath = tempDir };
+            var db = new Database(config);
+            var batcher = new WriteBatcher(db);
+            var store = new TendencyStore(batcher, db);
+            var markov = new MarkovBehavior(batcher, db);
+            var sentinel = new DebuggingSentinel(config);
+            var snapshot = new SnapshotManager(config, store, sentinel);
+            var episodic = new EpisodicWorkingMemory(32, batcher, db);
+            var pipeline = new UnifiedIntelligencePipeline(
+                new RoslynCodeAnalyzer(), new TreeSitterPolyglotAnalyzer(), new DataFlowAnalyzer(),
+                new AnomalyDetector(), new SymbolicConstraintVerifier(), new SelfAttentionEngine(),
+                new BayesianBeliefRevisionEngine(), episodic, new MetaLearningAdapter(),
+                new MultiAgentCommitteeReasoner(), new IntentRecognizer(), store,
+                new LocalVectorSemanticCache(), new ThompsonSamplingLearner(), new CodeGraphAnalyzer(),
+                database: db, writeBatcher: batcher, projectPath: tempDir);
+            var tools = new CodexMcpTools(store, markov, snapshot, config, pipeline: pipeline, episodicMemory: episodic);
+
+            tools.AnalyzeFileDeep("OrderController.cs", detailLevel: "compact");
+            tools.AnalyzeFileDeep("OrderService.cs", detailLevel: "compact");
+
+            string pred = tools.PredictNextFile("OrderController.cs", 0.5);
+            Assert.Contains("OrderService.cs", pred);
+
+            var recalled = tools.GetEpisodicMemory("OrderService");
+            Assert.NotEmpty(recalled);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CascadeRefactoring_FailsDryRunBuildWhenRemovedSymbolBreaksDependentFiles()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "bennu_cascade_" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string svcPath = Path.Combine(tempDir, "OrderService.cs");
+            string ctrlPath = Path.Combine(tempDir, "OrderController.cs");
+            string orig = "public class OrderService { public int ComputeTotal(int x) => x; }";
+            string renamed = "public class OrderService { public int ComputeGrandTotal(int x) => x; }";
+            string ctrl = "public class OrderController { public int Run() => new OrderService().ComputeTotal(5); }";
+
+            File.WriteAllText(svcPath, orig);
+            File.WriteAllText(ctrlPath, ctrl);
+
+            var sim = new CascadeRefactoringSimulator();
+            var res = sim.SimulateRefactoring(svcPath, orig, renamed, new[] { ctrlPath });
+
+            Assert.False(res.DryRunBuildPassed);
+            Assert.True(res.TotalBrokenReferences >= 1);
+            Assert.Contains(ctrlPath, res.AffectedDependentFiles);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TraceCrossLanguageBoundary_AndRoslynRecordFixer_HandleRealContracts()
+    {
+        var analyzer = new CrossLanguageAnalyzer();
+        string fe = """{"name":"OrderPayload","fields":["customerId","totalAmount","couponCode"]}""";
+        string be = """{"name":"OrderRequest","fields":["customerId","totalAmount"]}""";
+        var links = analyzer.TraceContractJson(fe, be);
+
+        Assert.Equal(3, links.Count);
+        Assert.Contains(links, l => l.BoundaryType == "CONTRACT_FIELD_MATCH" && l.SourceSymbolOrEndpoint == "customerId");
+        Assert.Contains(links, l => l.BoundaryType == "CONTRACT_DRIFT_MISSING_ON_BACKEND" && l.SourceSymbolOrEndpoint == "couponCode");
+
+        var fixer = new IntelligentFixer();
+        var proposal = fixer.ProposeFix("OrderDto.cs", "public class OrderDto { public string Id { get; init; } }", "prefers_record_types");
+        Assert.True(proposal.BuildPassed);
+        Assert.Contains("public record OrderDto", proposal.Diff);
+    }
 }

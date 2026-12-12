@@ -17,6 +17,8 @@ public class MarkovBehavior
     private readonly Database? _database;
     private readonly AdaptiveErrorBudget? _errorBudget;
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, int>> _transitions = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _visitLock = new();
+    private string? _lastVisitedFile;
 
     public MarkovBehavior(WriteBatcher writeBatcher, Database? database = null, AdaptiveErrorBudget? errorBudget = null)
     {
@@ -54,6 +56,27 @@ public class MarkovBehavior
     }
 
     /// <summary>
+    /// Tracks an interactive file visit and automatically records a Markov transition from the previously visited file.
+    /// Held on the singleton MarkovBehavior so transient tool wrappers maintain sequential navigation history.
+    /// </summary>
+    public void RecordVisit(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+
+        string? previous;
+        lock (_visitLock)
+        {
+            previous = _lastVisitedFile;
+            _lastVisitedFile = filePath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(previous) && !previous.Equals(filePath, StringComparison.OrdinalIgnoreCase))
+        {
+            RecordTransition(previous, filePath);
+        }
+    }
+
+    /// <summary>
     /// Records a transition from source file to target file.
     /// </summary>
     public void RecordTransition(string fromFile, string toFile)
@@ -76,26 +99,45 @@ public class MarkovBehavior
     /// </summary>
     public string? PredictNext(string currentFile, double minConfidence = 0.4)
     {
-        if (string.IsNullOrWhiteSpace(currentFile) || !_transitions.TryGetValue(currentFile, out var targets) || targets.IsEmpty)
-        {
+        if (string.IsNullOrWhiteSpace(currentFile))
             return null;
-        }
 
-        int totalTransitions = 0;
-        foreach (var count in targets.Values)
+        Dictionary<string, int>? aggregatedTargets = null;
+
+        if (_transitions.TryGetValue(currentFile, out var exactTargets) && !exactTargets.IsEmpty)
         {
-            totalTransitions += count;
+            aggregatedTargets = exactTargets.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            // Fallback: normalize by basename so MCP tools can query "OrderController.cs" cleanly
+            string targetFileName = System.IO.Path.GetFileName(currentFile);
+            foreach (var (fromKey, targets) in _transitions)
+            {
+                if (System.IO.Path.GetFileName(fromKey).Equals(targetFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    aggregatedTargets ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var (toKey, count) in targets)
+                    {
+                        aggregatedTargets[toKey] = aggregatedTargets.TryGetValue(toKey, out int existing)
+                            ? existing + count
+                            : count;
+                    }
+                }
+            }
         }
 
+        if (aggregatedTargets == null || aggregatedTargets.Count == 0)
+            return null;
+
+        int totalTransitions = aggregatedTargets.Values.Sum();
         if (totalTransitions == 0)
-        {
             return null;
-        }
 
         string? bestTarget = null;
         double maxProb = 0.0;
 
-        foreach (var (targetFile, count) in targets)
+        foreach (var (targetFile, count) in aggregatedTargets)
         {
             double prob = (double)count / totalTransitions;
             if (prob > maxProb)
@@ -105,11 +147,6 @@ public class MarkovBehavior
             }
         }
 
-        if (maxProb >= minConfidence)
-        {
-            return bestTarget;
-        }
-
-        return null;
+        return maxProb >= minConfidence ? bestTarget : null;
     }
 }
