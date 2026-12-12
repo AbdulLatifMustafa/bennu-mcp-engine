@@ -17,6 +17,7 @@ public class WriteBatcher : BackgroundService
     private readonly Database _database;
     private readonly ILogger<WriteBatcher>? _logger;
     private readonly Channel<WriteOp> _channel;
+    private readonly SemaphoreSlim _flushLock = new(1, 1);
 
     public WriteBatcher(Database database, ILogger<WriteBatcher>? logger = null)
     {
@@ -25,7 +26,7 @@ public class WriteBatcher : BackgroundService
         
         var options = new BoundedChannelOptions(1000)
         {
-            SingleReader = true,
+            SingleReader = false,
             FullMode = BoundedChannelFullMode.Wait
         };
         _channel = Channel.CreateBounded<WriteOp>(options);
@@ -37,8 +38,10 @@ public class WriteBatcher : BackgroundService
     /// <summary>Synchronously flushes all queued operations during emergency process exit.</summary>
     public void FlushSynchronous()
     {
+        bool lockTaken = false;
         try
         {
+            lockTaken = _flushLock.Wait(TimeSpan.FromSeconds(5));
             var batch = new List<WriteOp>();
             DrainChannelToBatch(batch, int.MaxValue);
             if (batch.Count > 0)
@@ -49,6 +52,10 @@ public class WriteBatcher : BackgroundService
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Emergency synchronous database flush failed.");
+        }
+        finally
+        {
+            if (lockTaken) _flushLock.Release();
         }
     }
 
@@ -76,10 +83,18 @@ public class WriteBatcher : BackgroundService
     /// <summary>Manually flushes all currently queued operations to SQLite.</summary>
     public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
-        var batch = new List<WriteOp>();
-        DrainChannelToBatch(batch, int.MaxValue);
-        if (batch.Count > 0)
-            await FlushBatchAsync(batch, cancellationToken).ConfigureAwait(false);
+        await _flushLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var batch = new List<WriteOp>();
+            DrainChannelToBatch(batch, int.MaxValue);
+            if (batch.Count > 0)
+                await FlushBatchAsync(batch, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _flushLock.Release();
+        }
     }
 
     /// <summary>Guarantees that all remaining queued database writes are flushed to disk on graceful shutdown.</summary>
@@ -99,9 +114,18 @@ public class WriteBatcher : BackgroundService
             {
                 if (await _channel.Reader.WaitToReadAsync(stoppingToken).ConfigureAwait(false))
                 {
-                    DrainChannelToBatch(batch, 200);
-                    if (batch.Count > 0)
-                        await FlushBatchAsync(batch, stoppingToken).ConfigureAwait(false);
+                    await _flushLock.WaitAsync(stoppingToken).ConfigureAwait(false);
+                    try
+                    {
+                        batch.Clear();
+                        DrainChannelToBatch(batch, 200);
+                        if (batch.Count > 0)
+                            await FlushBatchAsync(batch, stoppingToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _flushLock.Release();
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

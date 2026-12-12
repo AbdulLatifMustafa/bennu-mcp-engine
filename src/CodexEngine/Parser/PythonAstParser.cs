@@ -92,8 +92,8 @@ public static class PythonAstParser
                 continue;
             }
 
-            // Assignments: x: int = 10 or x = y + 1
-            var assignMatch = Regex.Match(trimmed, @"^([a-zA-Z_][a-zA-Z0-9_]*)(\s*:\s*([a-zA-Z0-9_\[\], ]+))?\s*=\s*(.+)");
+            // Assignments: x: int = 10 or x = y + 1 (excluding ==, !=, <=, >=)
+            var assignMatch = Regex.Match(trimmed, @"^([a-zA-Z_][a-zA-Z0-9_]*)(\s*:\s*([a-zA-Z0-9_\[\], ]+))?\s*(?<![!<>=])=(?!=)\s*(.+)");
             if (assignMatch.Success)
             {
                 string varName = assignMatch.Groups[1].Value;

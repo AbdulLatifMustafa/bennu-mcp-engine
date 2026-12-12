@@ -364,19 +364,6 @@
     "FinalStatus": "VERIFIED"
   },
   {
-    "ToolName": "setup_ide_configuration",
-    "Registered": true,
-    "Discoverable": true,
-    "ContractValid": true,
-    "Invokable": true,
-    "Executed": false,
-    "ResultValid": false,
-    "ResultVerified": false,
-    "CodeConnected": true,
-    "RuntimeCorrelated": false,
-    "FinalStatus": "REGISTERED_UNTESTED"
-  },
-  {
     "ToolName": "vacuum_database",
     "Registered": true,
     "Discoverable": true,

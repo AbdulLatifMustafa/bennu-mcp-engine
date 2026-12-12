@@ -10,6 +10,7 @@ Bennu-Release/
 
 # IDE & Editor Local Configurations
 .vs/
+.codex/
 .vscode/mcp.json
 .cursor/mcp.json
 .idea/mcp.json

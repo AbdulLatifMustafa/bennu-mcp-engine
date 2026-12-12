@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using CodexEngine.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -101,9 +102,11 @@ public class CognitiveReasoningEngine
             {
                 string featA = activeFeatures[i].ToLowerInvariant();
                 string featB = activeFeatures[j].ToLowerInvariant();
+                if (featA == featB) continue;
+
                 var key = String.Compare(featA, featB, StringComparison.OrdinalIgnoreCase) < 0 ? (featA, featB) : (featB, featA);
-                
-                double w = _hebbianMatrix.GetValueOrDefault(key, 0.1);
+
+                double w = _hebbianMatrix.GetValueOrDefault(key, 0.0);
                 interactionEnergy += w;
             }
         }
@@ -163,21 +166,17 @@ public class CognitiveReasoningEngine
         //    - Seeding is deterministic (derived from a stable hash of sorted activeFeatures)
         //      to ensure identical convergence paths for identical inputs across processes,
         //      preventing flaky test runs and guaranteeing reproducible test suites.
-        int seed = 17;
+        uint seedHash = 0x811C9DC5U;
         if (activeFeatures != null)
         {
             var sortedFeatures = activeFeatures.OrderBy(f => f, StringComparer.OrdinalIgnoreCase);
             foreach (var f in sortedFeatures)
             {
-                int fieldHash = 23;
-                foreach (char c in f.ToLowerInvariant())
-                {
-                    fieldHash = fieldHash * 31 + c;
-                }
-                seed = seed * 31 + fieldHash;
+                seedHash ^= DeterministicHash.Fnv1a32(f.ToLowerInvariant());
+                seedHash *= 16777619U;
             }
         }
-        var rng = new Random(seed);
+        var rng = new Random(unchecked((int)seedHash));
 
         bool anyFlipped = true;
         while (anyFlipped && steps < maxIterations)
@@ -271,7 +270,8 @@ public class CognitiveReasoningEngine
     /// </summary>
     private double RolloutMctsSimulation(string candidateCode, IReadOnlyList<string> features, double initialQuality, int numSimulations = 20)
     {
-        Random rng = new(candidateCode.GetHashCode());
+        int seed = unchecked((int)DeterministicHash.Fnv1a32(candidateCode));
+        Random rng = new(seed);
         double totalReward = 0.0;
 
         for (int s = 0; s < numSimulations; s++)

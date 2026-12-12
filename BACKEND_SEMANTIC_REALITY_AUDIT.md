@@ -1,5 +1,5 @@
 # Tree-sitter Library & Semantic Reality Audit — Bennu v1.0
-**Generated**: 2026-08-16 17:19:07 UTC | **Platform**: win-x64
+**Generated**: 2026-12-12 19:06:38 UTC | **Platform**: win-x64
 
 ## Native Library Status
 | Item | Value |
@@ -26,8 +26,8 @@
 | :--- | :--- |
 | `COMPILER_GRADE_SEMANTIC_INTELLIGENCE` | **1** |
 | `DEEP_SEMANTIC_INTELLIGENCE` | **0** |
-| `PARTIAL_SEMANTIC_INTELLIGENCE` | **4** |
-| `NATIVE_TREE_SITTER_AST` | **48** |
+| `PARTIAL_SEMANTIC_INTELLIGENCE` | **0** |
+| `NATIVE_TREE_SITTER_AST` | **52** |
 | `STRUCTURAL_AST_MANAGED` | **0** |
 | `PARSER_ONLY_MANAGED_FALLBACK` | **0** |
 | `REGISTRY_ONLY` | **0** |
@@ -36,59 +36,59 @@
 ## Per-Language Runtime Matrix
 | Language | Grammar | NativeLib | GrammarAsset | ParseOK | Children | MaxDepth | ManagedFallback | Classification |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
-| `go` | go | ✓ | ✓ | ✓ | 5 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `powershell` | powershell | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `go` | go | ✓ | ✓ | ✓ | 5 | 11 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `powershell` | powershell | ✓ | ✓ | ✓ | 2 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `cmake` | cmake | ✓ | ✓ | ✓ | 3 | 4 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `nix` | nix | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `nix` | nix | ✓ | ✓ | ✓ | 1 | 9 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `swift` | swift | ✓ | ✓ | ✓ | 2 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `html` | html | ✓ | ✓ | ✓ | 2 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `sql` | sql | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `clojure` | clojure | ✓ | ✓ | ✓ | 2 | 4 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `ocaml` | ocaml | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `zig` | zig | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `fortran` | fortran | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `erlang` | erlang | ✓ | ✓ | ✓ | 3 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `r` | r | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `typescript` | typescript | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_TYPESCRIPT_TOKENIZER | `PARTIAL_SEMANTIC_INTELLIGENCE` |
-| `fsharp` | fsharp | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `objc` | objc | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `csharp` | c_sharp | ✓ | ✓ | ✓ | 2 | 6 | ROSLYN_COMPILER | `COMPILER_GRADE_SEMANTIC_INTELLIGENCE` |
-| `java` | java | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `zig` | zig | ✓ | ✓ | ✓ | 2 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `fortran` | fortran | ✓ | ✓ | ✓ | 1 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `erlang` | erlang | ✓ | ✓ | ✓ | 3 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `r` | r | ✓ | ✓ | ✓ | 2 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `typescript` | typescript | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_TYPESCRIPT_TOKENIZER | `NATIVE_TREE_SITTER_AST` |
+| `fsharp` | fsharp | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `objc` | objc | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `csharp` | c_sharp | ✓ | ✓ | ✓ | 2 | 10 | ROSLYN_COMPILER | `COMPILER_GRADE_SEMANTIC_INTELLIGENCE` |
+| `java` | java | ✓ | ✓ | ✓ | 1 | 9 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `json` | json | ✓ | ✓ | ✓ | 1 | 4 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `solidity` | solidity | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `wgsl` | wgsl | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `solidity` | solidity | ✓ | ✓ | ✓ | 2 | 12 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `wgsl` | wgsl | ✓ | ✓ | ✓ | 1 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `latex` | latex | ✓ | ✓ | ✓ | 2 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `perl` | perl | ✓ | ✓ | ✓ | 3 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `perl` | perl | ✓ | ✓ | ✓ | 3 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `markdown` | markdown | ✓ | ✓ | ✓ | 1 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `elm` | elm | ✓ | ✓ | ✓ | 5 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `elm` | elm | ✓ | ✓ | ✓ | 5 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `css` | css | ✓ | ✓ | ✓ | 2 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `c` | c | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `c` | c | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `bash` | bash | ✓ | ✓ | ✓ | 3 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `yaml` | yaml | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `yaml` | yaml | ✓ | ✓ | ✓ | 1 | 10 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `vim` | vim | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `ruby` | ruby | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `javascript` | javascript | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_TYPESCRIPT_TOKENIZER | `PARTIAL_SEMANTIC_INTELLIGENCE` |
+| `javascript` | javascript | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_TYPESCRIPT_TOKENIZER | `NATIVE_TREE_SITTER_AST` |
 | `protobuf` | proto | ✓ | ✓ | ✓ | 4 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `groovy` | groovy | ✓ | ✓ | ✓ | 3 | 5 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `verilog` | verilog | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `vhdl` | vhdl | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `graphql` | graphql | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `glsl` | glsl | ✓ | ✓ | ✓ | 4 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `lisp` | commonlisp | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `julia` | julia | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `rust` | rust | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_RUST_TOKENIZER | `PARTIAL_SEMANTIC_INTELLIGENCE` |
+| `verilog` | verilog | ✓ | ✓ | ✓ | 1 | 15 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `vhdl` | vhdl | ✓ | ✓ | ✓ | 1 | 10 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `graphql` | graphql | ✓ | ✓ | ✓ | 1 | 13 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `glsl` | glsl | ✓ | ✓ | ✓ | 4 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `lisp` | commonlisp | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `julia` | julia | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `rust` | rust | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_RUST_TOKENIZER | `NATIVE_TREE_SITTER_AST` |
 | `toml` | toml | ✓ | ✓ | ✓ | 2 | 4 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `php` | php | ✓ | ✓ | ✓ | 3 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `dart` | dart | ✓ | ✓ | ✓ | 4 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `elixir` | elixir | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `dart` | dart | ✓ | ✓ | ✓ | 4 | 13 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `elixir` | elixir | ✓ | ✓ | ✓ | 1 | 9 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 | `dockerfile` | dockerfile | ✓ | ✓ | ✓ | 6 | 4 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `lua` | lua | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `scala` | scala | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `pascal` | pascal | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `python` | python | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_PYTHON_TOKENIZER | `PARTIAL_SEMANTIC_INTELLIGENCE` |
-| `kotlin` | kotlin | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `cpp` | cpp | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
-| `haskell` | haskell | ✓ | ✓ | ✓ | 1 | 6 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `lua` | lua | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `scala` | scala | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `pascal` | pascal | ✓ | ✓ | ✓ | 1 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `python` | python | ✓ | ✓ | ✓ | 2 | 6 | MANAGED_PYTHON_TOKENIZER | `NATIVE_TREE_SITTER_AST` |
+| `kotlin` | kotlin | ✓ | ✓ | ✓ | 2 | 11 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `cpp` | cpp | ✓ | ✓ | ✓ | 2 | 7 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
+| `haskell` | haskell | ✓ | ✓ | ✓ | 1 | 8 | MANAGED_GENERIC_FALLBACK | `NATIVE_TREE_SITTER_AST` |
 
 ## Semantic Capability Matrix
 | Language | Parser | Scope | Refs | Types | Calls | IntraDFG | InterDFG | IntraTaint | CrossFile | SemanticClass |
@@ -156,7 +156,7 @@
 | How many produce meaningful hierarchical ASTs? | **53** |
 | How many use managed fallback parsing? | **1** |
 | How many are registry-only? | **0** |
-| How many have partial semantic intelligence? | **4** |
+| How many have partial semantic intelligence? | **0** |
 | How many have compiler-grade semantic intelligence? | **1** |
 | How many have proven deep semantic intelligence? | **0** |
 

@@ -30,8 +30,12 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
             if (File.Exists(p))
                 return MetadataReference.CreateFromFile(p);
         }
-        // Last resort: use CoreRun reference
-        return MetadataReference.CreateFromFile(typeof(object).Assembly.GetName().Name + ".dll");
+        string objLocation = typeof(object).Assembly.Location;
+        if (!string.IsNullOrEmpty(objLocation) && File.Exists(objLocation))
+            return MetadataReference.CreateFromFile(objLocation);
+
+        // Last resort: use CoreRun reference name
+        return MetadataReference.CreateFromFile((typeof(object).Assembly.GetName().Name ?? "System.Private.CoreLib") + ".dll");
     }
 
     private (SyntaxTree Tree, Compilation Compilation, SemanticModel Model) GetRoslynContext(string codeContent, string filePath)

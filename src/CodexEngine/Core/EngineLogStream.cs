@@ -81,14 +81,14 @@ public static class EngineLogStream
 
         string levelTag = level switch
         {
-            LogLevel.Debug => "[DBG]",
-            LogLevel.Warn => "[WRN]",
-            LogLevel.Error => "[ERR]",
-            _ => "[INF]"
+            LogLevel.Debug => "[DBG] ",
+            LogLevel.Warn => "[WRN] ",
+            LogLevel.Error => "[ERR] ",
+            _ => string.Empty
         };
         string display = TimestampPrefixRegex.IsMatch(message)
             ? message
-            : $"[{DateTime.Now:HH:mm:ss}] {message}";
+            : $"[{DateTime.Now:HH:mm:ss}] {levelTag}{message}";
 
         // Always fire OnLog for in-process listeners
         OnLog?.Invoke(display);
@@ -185,7 +185,18 @@ public static class EngineLogStream
         bool acquired = false;
         try
         {
-            acquired = mutex.WaitOne(3000);
+            try
+            {
+                acquired = mutex.WaitOne(3000);
+            }
+            catch (AbandonedMutexException)
+            {
+                // Previous holder crashed without releasing; ownership is transferred to us safely
+                acquired = true;
+            }
+
+            if (!acquired) return;
+
             lock (_fileLock)
             {
                 EnsureLogDirectory();

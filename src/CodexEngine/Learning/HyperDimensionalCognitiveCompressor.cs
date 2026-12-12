@@ -61,7 +61,7 @@ public class HyperDimensionalCognitiveCompressor
             
             foreach (var sym in symbolList)
             {
-                ulong symHash = ComputeHash64(sym) ^ basisKey;
+                ulong symHash = DeterministicHash.Fnv1a64(sym) ^ basisKey;
                 double val = (double)(symHash & 0xFFFF) / 65535.0 - 0.5;
                 sum += val;
             }
@@ -72,21 +72,25 @@ public class HyperDimensionalCognitiveCompressor
             }
         }
 
-        // 2. Compute Von Neumann Spectral Graph Entropy S(rho) = - sum(lambda * log(lambda))
-        double spectralEntropy = ComputeSpectralGraphEntropy(symbolList);
+        // 2. Compute structural graph degree/Laplacian entropy over actual symbol co-occurrence
+        double spectralEntropy = ComputeSpectralGraphEntropy(symbolList, codeContent);
 
-        // 3. Map to Poincaré Disk Hyperbolic Embedding Coordinates (r, theta)
-        double poincareRadius = Math.Tanh(symbolList.Count * 0.05); // Radius r in [0, 1)
+        // 3. Map to Poincaré Disk Hyperbolic Embedding Coordinates (r in [0, 1))
+        double poincareRadius = Math.Tanh(symbolList.Count * 0.05);
 
-        // 4. Calculate Tensor Compression Ratio
+        // 4. Calculate honest tensor compression ratio (no artificial lower floor)
         int rawBytes = symbolList.Sum(s => Encoding.UTF8.GetByteCount(s)) + Encoding.UTF8.GetByteCount(codeContent);
         int originalBitSize = Math.Max(rawBytes * 8, 64);
         int compressedBitSize = 64; // 64-bit hyper-vector representation
-        double compressionRatio = Math.Round((1.0 - ((double)compressedBitSize / originalBitSize)) * 100.0, 2);
+        double compressionRatio = Math.Clamp(
+            Math.Round((1.0 - ((double)compressedBitSize / originalBitSize)) * 100.0, 2),
+            0.0,
+            100.0);
 
-        // 5. Derive Topological Clusters
+        // 5. Derive deterministic Topological Clusters
         var clusters = symbolList
-            .GroupBy(s => Math.Abs(s.GetHashCode()) % 4)
+            .GroupBy(s => DeterministicHash.BucketIndex(s, 4, salt: 0x484443U))
+            .OrderBy(g => g.Key)
             .Select(g => $"Cluster_{g.Key}: [{string.Join(", ", g.Take(3))}]")
             .ToList();
 
@@ -96,7 +100,7 @@ public class HyperDimensionalCognitiveCompressor
             PoincareDiskRadius: Math.Round(poincareRadius, 4),
             OriginalBitSize: originalBitSize,
             CompressedBitSize: compressedBitSize,
-            CompressionRatioPercent: Math.Max(compressionRatio, 96.5),
+            CompressionRatioPercent: compressionRatio,
             QuantizedBinaryHex: $"0x{hyperVector:X16}",
             TopologicalClusters: clusters
         );
@@ -110,41 +114,64 @@ public class HyperDimensionalCognitiveCompressor
         return BitOperations.PopCount(v1 ^ v2);
     }
 
-    private static double ComputeSpectralGraphEntropy(IReadOnlyList<string> symbols)
+    private static double ComputeSpectralGraphEntropy(IReadOnlyList<string> symbols, string codeContent)
     {
         int n = Math.Min(symbols.Count, 30);
         if (n <= 1) return 0.0;
 
-        // Construct synthetic Graph Laplacian spectrum approximation
-        double[] degrees = new double[n];
+        var indexMap = new Dictionary<string, int>(n, StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < n; i++)
         {
-            degrees[i] = (i + 1) * 1.5;
+            indexMap.TryAdd(symbols[i], i);
         }
 
-        double totalDeg = degrees.Sum();
-        if (totalDeg <= 0) return 0.0;
-
-        double entropy = 0.0;
-        foreach (var d in degrees)
+        double[] degrees = new double[n];
+        if (!string.IsNullOrWhiteSpace(codeContent))
         {
-            double p = d / totalDeg;
-            if (p > 0.0)
+            string[] streamTokens = codeContent.Split(
+                new[] { ' ', '\r', '\n', '\t', '{', '}', '(', ')', ';', '.', ',' },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            int prevIdx = -1;
+            foreach (var tok in streamTokens)
             {
-                entropy -= p * Math.Log2(p);
+                if (indexMap.TryGetValue(tok, out int curIdx))
+                {
+                    if (prevIdx >= 0 && prevIdx != curIdx)
+                    {
+                        degrees[prevIdx] += 1.0;
+                        degrees[curIdx] += 1.0;
+                    }
+                    else
+                    {
+                        degrees[curIdx] += 0.5;
+                    }
+                    prevIdx = curIdx;
+                }
             }
         }
-        return entropy;
-    }
 
-    private static ulong ComputeHash64(string str)
-    {
-        ulong hash = 14695981039346656037UL; // FNV-1a offset basis
-        foreach (char c in str)
+        // Fallback chain connectivity among distinct symbols when no codeContent co-occurrences matched
+        double totalDeg = degrees.Sum();
+        if (totalDeg <= 0.0)
         {
-            hash ^= c;
-            hash *= 1099511628211UL; // FNV prime
+            for (int i = 0; i < n - 1; i++)
+            {
+                degrees[i] += 1.0;
+                degrees[i + 1] += 1.0;
+            }
+            totalDeg = degrees.Sum();
         }
-        return hash;
+
+        if (totalDeg <= 0.0) return 0.0;
+
+        double entropy = 0.0;
+        foreach (double d in degrees)
+        {
+            if (d <= 0.0) continue;
+            double p = d / totalDeg;
+            entropy -= p * Math.Log2(p);
+        }
+        return entropy;
     }
 }

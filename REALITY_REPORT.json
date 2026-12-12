@@ -14,7 +14,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (go)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source_file\u0027, children=5, depth=6"
+        "Provenance": "Parse root=\u0027source_file\u0027, children=5, depth=11"
       },
       {
         "Capability": "AST",
@@ -22,7 +22,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source_file\u0027, children=5, depth=6"
+        "Provenance": "Parse root=\u0027source_file\u0027, children=5, depth=11"
       },
       {
         "Capability": "Symbols",
@@ -1406,22 +1406,22 @@
       ".tsx"
     ],
     "NativeAvailable": true,
-    "LevelClassification": "PARTIAL_SEMANTIC_INTELLIGENCE",
+    "LevelClassification": "NATIVE_TREE_SITTER_AST",
     "Capabilities": [
       {
         "Capability": "Parser",
-        "Status": 2,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed structural tokenizer (NOT tree-sitter-typescript)",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter (typescript)",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027program\u0027, children=1, depth=6"
       },
       {
         "Capability": "AST",
-        "Status": 1,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed Structural AST",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter AST",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027program\u0027, children=1, depth=6"
       },
       {
@@ -1846,7 +1846,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (java)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027program\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027program\u0027, children=1, depth=7"
       },
       {
         "Capability": "AST",
@@ -1854,7 +1854,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027program\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027program\u0027, children=1, depth=7"
       },
       {
         "Capability": "Symbols",
@@ -2923,7 +2923,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (bash)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027program\u0027, children=2, depth=6"
+        "Provenance": "Parse root=\u0027program\u0027, children=2, depth=7"
       },
       {
         "Capability": "AST",
@@ -2931,7 +2931,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027program\u0027, children=2, depth=6"
+        "Provenance": "Parse root=\u0027program\u0027, children=2, depth=7"
       },
       {
         "Capability": "Symbols",
@@ -3031,7 +3031,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (yaml)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027stream\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027stream\u0027, children=1, depth=7"
       },
       {
         "Capability": "AST",
@@ -3039,7 +3039,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027stream\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027stream\u0027, children=1, depth=7"
       },
       {
         "Capability": "Symbols",
@@ -3348,22 +3348,22 @@
       ".cjs"
     ],
     "NativeAvailable": true,
-    "LevelClassification": "PARTIAL_SEMANTIC_INTELLIGENCE",
+    "LevelClassification": "NATIVE_TREE_SITTER_AST",
     "Capabilities": [
       {
         "Capability": "Parser",
-        "Status": 2,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed structural tokenizer (NOT tree-sitter-javascript)",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter (javascript)",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027program\u0027, children=1, depth=5"
       },
       {
         "Capability": "AST",
-        "Status": 1,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed Structural AST",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter AST",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027program\u0027, children=1, depth=5"
       },
       {
@@ -3895,7 +3895,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (graphql)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=13"
       },
       {
         "Capability": "AST",
@@ -3903,7 +3903,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=13"
       },
       {
         "Capability": "Symbols",
@@ -4318,22 +4318,22 @@
       ".rs"
     ],
     "NativeAvailable": true,
-    "LevelClassification": "PARTIAL_SEMANTIC_INTELLIGENCE",
+    "LevelClassification": "NATIVE_TREE_SITTER_AST",
     "Capabilities": [
       {
         "Capability": "Parser",
-        "Status": 2,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed structural tokenizer (NOT tree-sitter-rust)",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter (rust)",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=4"
       },
       {
         "Capability": "AST",
-        "Status": 1,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed Structural AST",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter AST",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027source_file\u0027, children=1, depth=4"
       },
       {
@@ -4756,7 +4756,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter (elixir)",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027source\u0027, children=1, depth=8"
       },
       {
         "Capability": "AST",
@@ -4764,7 +4764,7 @@
         "Mode": 2,
         "SourceEngine": "Native Tree-sitter AST",
         "Confidence": 1,
-        "Provenance": "Parse root=\u0027source\u0027, children=1, depth=6"
+        "Provenance": "Parse root=\u0027source\u0027, children=1, depth=8"
       },
       {
         "Capability": "Symbols",
@@ -5287,22 +5287,22 @@
       ".ipynb"
     ],
     "NativeAvailable": true,
-    "LevelClassification": "PARTIAL_SEMANTIC_INTELLIGENCE",
+    "LevelClassification": "NATIVE_TREE_SITTER_AST",
     "Capabilities": [
       {
         "Capability": "Parser",
-        "Status": 2,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed structural tokenizer (NOT tree-sitter-python)",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter (python)",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027module\u0027, children=1, depth=5"
       },
       {
         "Capability": "AST",
-        "Status": 1,
+        "Status": 0,
         "Mode": 2,
-        "SourceEngine": "Managed Structural AST",
-        "Confidence": 0.7,
+        "SourceEngine": "Native Tree-sitter AST",
+        "Confidence": 1,
         "Provenance": "Parse root=\u0027module\u0027, children=1, depth=5"
       },
       {

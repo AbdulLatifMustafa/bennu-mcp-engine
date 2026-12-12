@@ -121,63 +121,32 @@ public static class NativeTreeSitterRuntime
         string libName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
             ? "tree-sitter.dll"
             : "libtree-sitter.so";
+        string libPath = Path.Combine(AppContext.BaseDirectory, "lib", libName);
 
-        var candidatePaths = new List<string>
+        try
         {
-            Path.Combine(AppContext.BaseDirectory, libName),
-            Path.Combine(AppContext.BaseDirectory, "lib", libName),
-            Path.Combine(Environment.CurrentDirectory, libName),
-            Path.Combine(Environment.CurrentDirectory, "lib", libName)
-        };
-
-        var di = new DirectoryInfo(AppContext.BaseDirectory);
-        while (di != null)
-        {
-            candidatePaths.Add(Path.Combine(di.FullName, libName));
-            candidatePaths.Add(Path.Combine(di.FullName, "lib", libName));
-            if (di.GetFiles("*.sln").Length > 0 || di.GetDirectories(".git").Length > 0)
-                break;
-            di = di.Parent!;
-        }
-
-        string resolvedPath = libName;
-        bool loaded = false;
-
-        foreach (var path in candidatePaths.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            try
+            if (File.Exists(libPath) && NativeLibrary.TryLoad(libPath, out _))
             {
-                if (File.Exists(path) && NativeLibrary.TryLoad(path, out _))
-                {
-                    resolvedPath = path;
-                    loaded = true;
-                    break;
-                }
+                _runtimePath = libPath;
+                _runtimeAvailable = true;
             }
-            catch { }
-        }
-
-        if (!loaded)
-        {
-            try
+            else if (NativeLibrary.TryLoad(libName, out _))
             {
-                if (NativeLibrary.TryLoad(libName, out _))
-                {
-                    resolvedPath = libName;
-                    loaded = true;
-                }
+                _runtimePath = libName;
+                _runtimeAvailable = true;
             }
-            catch (Exception ex)
+            else
             {
-                _runtimeError = ex.Message;
+                _runtimePath = libName;
+                _runtimeAvailable = false;
+                _runtimeError = $"NativeLibrary.TryLoad failed for both '{libPath}' and '{libName}'.";
             }
         }
-
-        _runtimePath = resolvedPath;
-        _runtimeAvailable = loaded;
-        if (!loaded && _runtimeError == null)
+        catch (Exception ex)
         {
-            _runtimeError = $"NativeLibrary.TryLoad failed for '{libName}' in all candidate directories.";
+            _runtimePath = libName;
+            _runtimeAvailable = false;
+            _runtimeError = $"Exception loading runtime: {ex.Message}";
         }
     }
 
@@ -356,7 +325,7 @@ public static class NativeTreeSitterRuntime
                 TsNode root = ts_tree_root_node(tree);
                 if (!ts_node_is_null(root))
                 {
-                    astRoot = WalkNativeNode(root, sourceBytes, depth: 0, maxDepth: 6);
+                    astRoot = WalkNativeNode(root, sourceBytes, depth: 0, maxDepth: 16);
                     rootType   = astRoot.Type;
                     childCount = astRoot.Children.Count;
                     maxDepth   = ComputeMaxDepth(astRoot, 0);

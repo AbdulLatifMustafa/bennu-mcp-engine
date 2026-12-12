@@ -25,10 +25,39 @@ public record CausalEffectResult(
 /// </summary>
 public class CausalInferenceEngine
 {
-    private readonly ConcurrentDictionary<(string Cause, string Effect, string Confounder), (int Count, int CoOccurred)>
-        _observationalCounts = new();
+    private sealed class TripletKeyComparer : IEqualityComparer<(string Cause, string Effect, string Confounder)>
+    {
+        public static readonly TripletKeyComparer Instance = new();
+        public bool Equals((string Cause, string Effect, string Confounder) x, (string Cause, string Effect, string Confounder) y)
+            => string.Equals(x.Cause, y.Cause, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Effect, y.Effect, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Confounder, y.Confounder, StringComparison.OrdinalIgnoreCase);
 
-    private readonly ConcurrentDictionary<string, int> _confounderCounts = new(StringComparer.OrdinalIgnoreCase);
+        public int GetHashCode((string Cause, string Effect, string Confounder) obj)
+            => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Cause),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Effect),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Confounder));
+    }
+
+    private sealed class EffectConfounderComparer : IEqualityComparer<(string Effect, string Confounder)>
+    {
+        public static readonly EffectConfounderComparer Instance = new();
+        public bool Equals((string Effect, string Confounder) x, (string Effect, string Confounder) y)
+            => string.Equals(x.Effect, y.Effect, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.Confounder, y.Confounder, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string Effect, string Confounder) obj)
+            => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Effect),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Confounder));
+    }
+
+    private readonly ConcurrentDictionary<(string Cause, string Effect, string Confounder), (int Count, int CoOccurred)>
+        _observationalCounts = new(TripletKeyComparer.Instance);
+
+    private readonly ConcurrentDictionary<(string Effect, string Confounder), int>
+        _effectConfounderCounts = new(EffectConfounderComparer.Instance);
 
     private readonly WriteBatcher? _writeBatcher;
     private readonly Database? _database;
@@ -58,10 +87,10 @@ public class CausalInferenceEngine
                 string cause      = reader.GetString(0);
                 string effect     = reader.GetString(1);
                 string confounder = reader.GetString(2);
-                int    count      = reader.GetInt32(3);
-                int    coOcc      = reader.GetInt32(4);
+                int count = reader.GetInt32(3);
+                int coOcc = reader.GetInt32(4);
                 _observationalCounts[(cause, effect, confounder)] = (count, coOcc);
-                _confounderCounts.AddOrUpdate(confounder, count, (_, c) => c + count);
+                _effectConfounderCounts.AddOrUpdate((effect, confounder), count, (_, c) => c + count);
             }
         }
         catch (Exception ex)
@@ -78,17 +107,20 @@ public class CausalInferenceEngine
     /// </summary>
     public void RecordObservation(string cause, string effect, string confounder, bool effectObserved)
     {
-        var key = (cause, effect, confounder);
+        if (string.IsNullOrWhiteSpace(cause) || string.IsNullOrWhiteSpace(effect)) return;
+        string normalizedConfounder = string.IsNullOrWhiteSpace(confounder) ? "default" : confounder;
+
+        var key = (cause, effect, normalizedConfounder);
         var updated = _observationalCounts.AddOrUpdate(
             key,
             _ => (1, effectObserved ? 1 : 0),
             (_, existing) => (existing.Count + 1, existing.CoOccurred + (effectObserved ? 1 : 0))
         );
 
-        _confounderCounts.AddOrUpdate(confounder, 1, (_, c) => c + 1);
+        _effectConfounderCounts.AddOrUpdate((effect, normalizedConfounder), 1, (_, c) => c + 1);
 
         _writeBatcher?.Enqueue(new UpsertCausalObservationOp(
-            cause, effect, confounder,
+            cause, effect, normalizedConfounder,
             updated.Count, updated.CoOccurred,
             DateTime.UtcNow
         ));
@@ -97,7 +129,8 @@ public class CausalInferenceEngine
     // ── Evaluate ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Evaluates P(Y | do(X)) = sum_z P(Y | X, Z) * P(Z) to measure true causal effect.
+    /// Evaluates P(Y | do(X)) = sum_z P(Y | X, Z) * P(Z | EffectDomain) using back-door adjustment
+    /// isolated to confounders observed for the target effect domain.
     /// </summary>
     public CausalEffectResult EvaluateCausalEffect(string cause, string effect)
     {
@@ -109,23 +142,30 @@ public class CausalInferenceEngine
         if (matchingEntries.Count == 0)
             return new CausalEffectResult(cause, effect, 0.0, 0.0, false, "No observational data recorded");
 
-        int totalObservations  = matchingEntries.Sum(e => e.Value.Count);
+        int totalObservations = matchingEntries.Sum(e => e.Value.Count);
         int totalCoOccurrences = matchingEntries.Sum(e => e.Value.CoOccurred);
-        double rawCorrelation  = totalObservations > 0 ? (double)totalCoOccurrences / totalObservations : 0.0;
+        double rawCorrelation = totalObservations > 0 ? (double)totalCoOccurrences / totalObservations : 0.0;
 
-        // Do-Calculus Marginalization over Confounders Z: P(Y | do(X)) = sum_z P(Y | X, z) * P(z)
+        // Back-door marginalization restricted to the target effect's confounder distribution
+        int totalEffectConfounderCount = _effectConfounderCounts
+            .Where(kvp => kvp.Key.Effect.Equals(effect, StringComparison.OrdinalIgnoreCase))
+            .Sum(kvp => kvp.Value);
+
+        if (totalEffectConfounderCount <= 0)
+        {
+            totalEffectConfounderCount = Math.Max(1, totalObservations);
+        }
+
         double causalDoProb = 0.0;
-        int totalConfounderCount = _confounderCounts.Values.Sum();
-        if (totalConfounderCount == 0) totalConfounderCount = 1;
-
         foreach (var entry in matchingEntries)
         {
             string zVal = entry.Key.Confounder;
-            int zCount = _confounderCounts.TryGetValue(zVal, out int c) ? c : entry.Value.Count;
-            double pZ = (double)zCount / totalConfounderCount;
+            int zCount = _effectConfounderCounts.TryGetValue((effect, zVal), out int c) ? c : entry.Value.Count;
+            double pZ = (double)zCount / totalEffectConfounderCount;
             double pYGivenXZ = entry.Value.Count > 0 ? (double)entry.Value.CoOccurred / entry.Value.Count : 0.0;
             causalDoProb += pYGivenXZ * pZ;
         }
+        causalDoProb = Math.Clamp(causalDoProb, 0.0, 1.0);
 
         bool isTrueCausation = causalDoProb > 0.30 && Math.Abs(causalDoProb - rawCorrelation) < 0.55;
         string explanation   = isTrueCausation

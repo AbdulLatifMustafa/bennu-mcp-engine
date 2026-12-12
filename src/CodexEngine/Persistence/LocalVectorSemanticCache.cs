@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using CodexEngine.Core;
 
 namespace CodexEngine.Persistence;
 
@@ -17,14 +18,20 @@ public record VectorCacheEntry(
 
 /// <summary>
 /// Local Vector Semantic Cache computing O(1) Cosine Similarity: CosineSim(A, B) = (A . B) / (||A|| * ||B||).
-/// Design rationale: Provides local vector embedding lookup for past fixes without exceeding memory limits (RAM <= 60MB).
+/// Uses Signed Feature Hashing (unigrams + token bigrams) over deterministic FNV-1a for collision-resistant representations.
 /// </summary>
 public class LocalVectorSemanticCache
 {
+    private const uint UnigramSalt = 0x554E4947U;
+    private const uint UnigramSignSalt = 0x55534947U;
+    private const uint BigramSalt = 0x42494752U;
+    private const uint BigramSignSalt = 0x42534947U;
+    private static readonly char[] TokenSeparators = { ' ', '\t', '\r', '\n', ';', '{', '}', '(', ')', '.', ',', ':', '<', '>' };
+
     private readonly ConcurrentDictionary<string, VectorCacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly int _vectorDimension;
 
-    public LocalVectorSemanticCache(int vectorDimension = 16)
+    public LocalVectorSemanticCache(int vectorDimension = 64)
     {
         _vectorDimension = Math.Max(4, vectorDimension);
     }
@@ -52,19 +59,28 @@ public class LocalVectorSemanticCache
     }
 
     /// <summary>
-    /// Generates a local vector embedding for a code snippet.
+    /// Generates a deterministic L2-normalized local vector embedding via Signed Feature Hashing
+    /// over unigrams and adjacent token bigrams.
     /// </summary>
     public double[] GenerateEmbedding(string codeSnippet)
     {
         double[] vec = new double[_vectorDimension];
         if (string.IsNullOrWhiteSpace(codeSnippet)) return vec;
 
-        string[] tokens = codeSnippet.Split(new[] { ' ', '\t', '\r', '\n', ';', '{', '}' }, StringSplitOptions.RemoveEmptyEntries);
+        string[] tokens = codeSnippet.Split(TokenSeparators, StringSplitOptions.RemoveEmptyEntries);
         for (int i = 0; i < tokens.Length; i++)
         {
-            int hash = Math.Abs(tokens[i].GetHashCode());
-            int idx = hash % _vectorDimension;
-            vec[idx] += 1.0;
+            int idx = DeterministicHash.BucketIndex(tokens[i], _vectorDimension, UnigramSalt);
+            double sign = DeterministicHash.SignedUnit(tokens[i], UnigramSignSalt);
+            vec[idx] += sign;
+
+            if (i + 1 < tokens.Length)
+            {
+                string bigram = string.Concat(tokens[i], "\x1f", tokens[i + 1]);
+                int bIdx = DeterministicHash.BucketIndex(bigram, _vectorDimension, BigramSalt);
+                double bSign = DeterministicHash.SignedUnit(bigram, BigramSignSalt);
+                vec[bIdx] += 0.5 * bSign;
+            }
         }
 
         double norm = Math.Sqrt(vec.Sum(v => v * v));

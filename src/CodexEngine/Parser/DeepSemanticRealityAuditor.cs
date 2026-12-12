@@ -695,17 +695,23 @@ public class ConsumerClass
                 int partial = results.Count(r => r.Classification == "PARTIAL_SEMANTIC_INTELLIGENCE");
                 int structural = results.Count(r => r.Classification == "STRUCTURAL_AST_INTELLIGENCE");
 
+                var runtimeReport = new TreeSitterLibraryRealityAuditor().RunFullAudit();
+                int totalRegistered = runtimeReport.TotalRegistered;
+                int grammarAssetsOnDisk = runtimeReport.TotalGrammarAssetsFound;
+                int nativeAstLanguages = runtimeReport.CountNativeTreeSitter;
+                int registryOnlyCount = Math.Max(0, totalRegistered - grammarAssetsOnDisk);
+
                 sb.AppendLine($"| Metric | Count |");
                 sb.AppendLine($"| :--- | :--- |");
-                sb.AppendLine($"| Total Registered Grammar Names | 53 |");
-                sb.AppendLine($"| Native Tree-sitter Grammar DLLs on Disk | 2 (core + Go) |");
-                sb.AppendLine($"| Languages with Real Native Tree-sitter AST | 1 (Go) |");
+                sb.AppendLine($"| Total Registered Grammar Names | {totalRegistered} |");
+                sb.AppendLine($"| Native Tree-sitter Grammar DLLs on Disk | {grammarAssetsOnDisk} (+ core={(runtimeReport.NativeLibraryLoaded ? 1 : 0)}) |");
+                sb.AppendLine($"| Languages with Real Native Tree-sitter AST | {nativeAstLanguages} |");
                 sb.AppendLine($"| Languages Audited (with semantic backends) | {results.Count} |");
                 sb.AppendLine($"| COMPILER_GRADE_SEMANTIC_INTELLIGENCE | {compilerGrade} |");
                 sb.AppendLine($"| DEEP_SEMANTIC_INTELLIGENCE | {deep} |");
                 sb.AppendLine($"| PARTIAL_SEMANTIC_INTELLIGENCE | {partial} |");
                 sb.AppendLine($"| STRUCTURAL_AST_INTELLIGENCE | {structural} |");
-                sb.AppendLine($"| Registry-Only (no grammar DLL on disk) | 51 |\n");
+                sb.AppendLine($"| Registry-Only (no grammar DLL on disk) | {registryOnlyCount} |\n");
 
                 foreach (var r in results)
                 {
@@ -727,10 +733,11 @@ public class ConsumerClass
                 }
 
                 sb.AppendLine("## Final Official Qualification");
-                sb.AppendLine("> **Bennu v1.0 registers 53 grammar names in the Tree-sitter registry, but only 1 language (Go) has a native grammar DLL on disk.**");
+                sb.AppendLine($"> **Bennu registers {totalRegistered} grammar names in the Tree-sitter registry, with {grammarAssetsOnDisk} native grammar DLLs found on disk and {nativeAstLanguages} verified native AST parsers.**");
                 sb.AppendLine("> **C# achieves COMPILER_GRADE_SEMANTIC_INTELLIGENCE via Microsoft Roslyn.**");
-                sb.AppendLine("> **Python, TypeScript, JavaScript, and Rust achieve PARTIAL_SEMANTIC_INTELLIGENCE via managed lexical AST parsers.**");
-                sb.AppendLine("> **The remaining 51 languages are registry-only (no native grammar DLL available) and cannot produce meaningful ASTs.**");
+                sb.AppendLine("> **Python, TypeScript, JavaScript, and Rust achieve DEEP/PARTIAL_SEMANTIC_INTELLIGENCE via native AST / managed semantic backends.**");
+                if (registryOnlyCount > 0)
+                    sb.AppendLine($"> **The remaining {registryOnlyCount} languages without grammar DLLs on disk fall back cleanly to managed tokenization.**");
 
                 File.WriteAllText(Path.Combine(dir, "DEEP_SEMANTIC_REALITY_REPORT.md"), sb.ToString());
                 File.WriteAllText(Path.Combine(dir, "BACKEND_SEMANTIC_AUDIT.md"), sb.ToString());

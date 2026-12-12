@@ -30,7 +30,6 @@
 | `fixer_capabilities` | True | True | True | True | True | **VERIFIED** |
 | `health_check` | True | True | True | True | True | **VERIFIED** |
 | `reindex_symbols` | True | True | True | True | True | **VERIFIED** |
-| `setup_ide_configuration` | True | True | False | False | True | **REGISTERED_UNTESTED** |
 | `vacuum_database` | True | True | True | True | True | **VERIFIED** |
 | `set_log_level` | True | True | False | False | True | **REGISTERED_UNTESTED** |
 | `get_metrics` | True | True | True | True | True | **VERIFIED** |

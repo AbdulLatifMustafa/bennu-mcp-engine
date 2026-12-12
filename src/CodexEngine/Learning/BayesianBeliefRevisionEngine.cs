@@ -29,6 +29,7 @@ public class BayesianBeliefRevisionEngine
 
     private readonly WriteBatcher? _writeBatcher;
     private readonly Database? _database;
+    private readonly object _beliefLock = new();
 
     public BayesianBeliefRevisionEngine(WriteBatcher? writeBatcher = null, Database? database = null)
     {
@@ -81,18 +82,25 @@ public class BayesianBeliefRevisionEngine
         double likelihoodGivenMatch = 0.85,
         double likelihoodGivenMismatch = 0.15)
     {
-        var (prior, obsCount) = _beliefs.GetValueOrDefault(developerStyle, (0.50, 0));
-        double likelihood = matchesObservation ? likelihoodGivenMatch : likelihoodGivenMismatch;
+        double pMatch = Math.Clamp(likelihoodGivenMatch, 1e-6, 1.0 - 1e-6);
+        double pMismatch = Math.Clamp(likelihoodGivenMismatch, 1e-6, 1.0 - 1e-6);
 
-        double pObsGivenNotStyle = matchesObservation
-            ? (1.0 - likelihoodGivenMatch)
-            : (1.0 - likelihoodGivenMismatch);
-        double pObs = (likelihood * prior) + (pObsGivenNotStyle * (1.0 - prior));
+        double likelihood = matchesObservation ? pMatch : (1.0 - pMatch);
+        double pObsGivenNotStyle = matchesObservation ? pMismatch : (1.0 - pMismatch);
 
-        double posterior = pObs > 0.0 ? Math.Clamp((likelihood * prior) / pObs, 0.01, 0.99) : prior;
-        int newObsCount  = obsCount + 1;
+        double prior;
+        double posterior;
+        int newObsCount;
 
-        _beliefs[developerStyle] = (posterior, newObsCount);
+        lock (_beliefLock)
+        {
+            var entry = _beliefs.GetValueOrDefault(developerStyle, (0.50, 0));
+            prior = entry.Item1;
+            double pObs = (likelihood * prior) + (pObsGivenNotStyle * (1.0 - prior));
+            posterior = pObs > 0.0 ? Math.Clamp((likelihood * prior) / pObs, 0.01, 0.99) : prior;
+            newObsCount = entry.Item2 + 1;
+            _beliefs[developerStyle] = (posterior, newObsCount);
+        }
 
         // Persist updated belief to SQLite
         _writeBatcher?.Enqueue(new UpsertBayesianBeliefOp(

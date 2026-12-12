@@ -34,7 +34,7 @@ public class Program
         bool isExplicitGui = args != null && args.Contains("--gui", StringComparer.OrdinalIgnoreCase);
         bool isDaemon = args != null && args.Contains("--daemon", StringComparer.OrdinalIgnoreCase);
 
-        // Auto-detect MCP stdio mode if explicit flag is passed OR if standard input is redirected (spawned by an IDE / MCP host)
+        // Auto-detect MCP stdio mode if explicit flag is passed OR if standard input is redirected
         bool isStdioMode = isExplicitStdio || (!isExplicitGui && (isDaemon || Console.IsInputRedirected));
 
         if (isStdioMode)
@@ -318,31 +318,37 @@ public class Program
             blackboard:        sp.GetRequiredService<CognitiveBlackboard>(),
             planManager:       sp.GetRequiredService<GoalPlanManager>(),
             cognitiveCore:     sp.GetRequiredService<EngineeringCognitiveCore>(),
+            cognitiveReasoningEngine: sp.GetRequiredService<CognitiveReasoningEngine>(),
+            predictiveCoder:   sp.GetRequiredService<BidirectionalPredictiveCoder>(),
+            contrastiveLearner:sp.GetRequiredService<ContrastiveLearningEngine>(),
             performanceVerifier: sp.GetRequiredService<PerformanceVerifier>(),
             blackboardBridge:   sp.GetRequiredService<CognitiveBlackboardBridge>(),
             intelligentFixer:   sp.GetRequiredService<IntelligentFixer>()));
 
-        // ── Watcher services — active background monitoring across all modes ──
-        builder.Services.AddHostedService(sp => new FileWatcher(
-            config:          sp.GetRequiredService<CodexConfig>(),
-            ignoreFilter:    sp.GetRequiredService<IgnoreFilter>(),
-            markovBehavior:  sp.GetRequiredService<MarkovBehavior>(),
-            tendencyStore:   sp.GetRequiredService<TendencyStore>(),
-            sentinel:        sp.GetRequiredService<DebuggingSentinel>(),
-            snapshotManager: sp.GetRequiredService<SnapshotManager>(),
-            analyzer:        sp.GetRequiredService<RoslynCodeAnalyzer>(),
-            pipeline:        sp.GetRequiredService<UnifiedIntelligencePipeline>(),
-            logger:          null,
-            errorBudget:     sp.GetRequiredService<AdaptiveErrorBudget>()));
+        // ── Watcher services — skipped in stdio mode (tools are on-demand, no background scanning needed) ──
+        if (!isStdioMode)
+        {
+            builder.Services.AddHostedService(sp => new FileWatcher(
+                config:          sp.GetRequiredService<CodexConfig>(),
+                ignoreFilter:    sp.GetRequiredService<IgnoreFilter>(),
+                markovBehavior:  sp.GetRequiredService<MarkovBehavior>(),
+                tendencyStore:   sp.GetRequiredService<TendencyStore>(),
+                sentinel:        sp.GetRequiredService<DebuggingSentinel>(),
+                snapshotManager: sp.GetRequiredService<SnapshotManager>(),
+                analyzer:        sp.GetRequiredService<RoslynCodeAnalyzer>(),
+                pipeline:        sp.GetRequiredService<UnifiedIntelligencePipeline>(),
+                logger:          null,
+                errorBudget:     sp.GetRequiredService<AdaptiveErrorBudget>()));
 
-        builder.Services.AddHostedService(sp => new GitWatcher(
-            config:         sp.GetRequiredService<CodexConfig>(),
-            writeBatcher:   sp.GetRequiredService<WriteBatcher>(),
-            episodicMemory: sp.GetRequiredService<EpisodicWorkingMemory>(),
-            causalEngine:   sp.GetRequiredService<CausalInferenceEngine>(),
-            temporalMiner:  sp.GetRequiredService<TemporalPatternMiner>(),
-            logger:         null,
-            errorBudget:    sp.GetRequiredService<AdaptiveErrorBudget>()));
+            builder.Services.AddHostedService(sp => new GitWatcher(
+                config:         sp.GetRequiredService<CodexConfig>(),
+                writeBatcher:   sp.GetRequiredService<WriteBatcher>(),
+                episodicMemory: sp.GetRequiredService<EpisodicWorkingMemory>(),
+                causalEngine:   sp.GetRequiredService<CausalInferenceEngine>(),
+                temporalMiner:  sp.GetRequiredService<TemporalPatternMiner>(),
+                logger:         null,
+                errorBudget:    sp.GetRequiredService<AdaptiveErrorBudget>()));
+        }
 
         // Register MCP layer
         builder.Services.AddSingleton<CodexMcpTools>(sp => new CodexMcpTools(
@@ -350,7 +356,7 @@ public class Program
             markovBehavior:   sp.GetRequiredService<MarkovBehavior>(),
             snapshotManager:  sp.GetRequiredService<SnapshotManager>(),
             config:           sp.GetRequiredService<CodexConfig>(),
-            gitDiffInspector: null,
+            gitDiffInspector: sp.GetRequiredService<GitDiffInspector>(),
             pipeline:         sp.GetRequiredService<UnifiedIntelligencePipeline>(),
             causalEngine:     sp.GetRequiredService<CausalInferenceEngine>(),
             episodicMemory:   sp.GetRequiredService<EpisodicWorkingMemory>(),
@@ -359,7 +365,16 @@ public class Program
             cascadeSimulator: sp.GetRequiredService<CascadeRefactoringSimulator>(),
             cognitiveCore:    sp.GetRequiredService<EngineeringCognitiveCore>(),
             codeGraph:        sp.GetRequiredService<CodeGraphAnalyzer>(),
-            intelligentFixer: sp.GetRequiredService<IntelligentFixer>()));
+            deepSemanticRealityAuditor:      sp.GetRequiredService<DeepSemanticRealityAuditor>(),
+            backendSemanticRealityAuditor:   sp.GetRequiredService<BackendSemanticRealityAuditor>(),
+            universalLanguageRealityAuditor: sp.GetRequiredService<UniversalLanguageRealityAuditor>(),
+            mcpResultVerificationEngine:     sp.GetRequiredService<McpResultVerificationEngine>(),
+            multiFileSemanticEngine:         sp.GetRequiredService<MultiFileSemanticEngine>(),
+            crossLanguageAnalyzer:           sp.GetRequiredService<CrossLanguageAnalyzer>(),
+            codeMcpConnectionVerifier:       sp.GetRequiredService<CodeMcpConnectionVerifier>(),
+            treeSitterLibraryRealityAuditor: sp.GetRequiredService<TreeSitterLibraryRealityAuditor>(),
+            runtimeCorrelationEngine:        sp.GetRequiredService<RuntimeCorrelationEngine>(),
+            intelligentFixer:                sp.GetRequiredService<IntelligentFixer>()));
         builder.Services.AddSingleton<CodexMcpResources>(sp => new CodexMcpResources(
             tendencyStore:    sp.GetRequiredService<TendencyStore>(),
             sentinel:         sp.GetRequiredService<DebuggingSentinel>(),
@@ -385,10 +400,10 @@ public class Program
             .WithResourcesFromAssembly(typeof(Program).Assembly)
             .WithStdioServerTransport();
 
-        // Override default Stdio transport with dual-mode Content-Length / NDJSON Framed transport
+        // Override default Stdio transport with adaptive dual-mode NDJSON / Content-Length Header Framed transport
         builder.Services.AddSingleton<ModelContextProtocol.Protocol.ITransport>(sp =>
         {
-            var framingState = new CodexEngine.Mcp.McpStdioHeaderTransport.FramingState();
+            var framingState = new CodexEngine.Mcp.McpStdioHeaderTransport.FramingState(defaultUseContentLength: false);
             var framedInput = new CodexEngine.Mcp.McpStdioHeaderTransport.HeaderFramedInputStream(Console.OpenStandardInput(), framingState);
             var framedOutput = new CodexEngine.Mcp.McpStdioHeaderTransport.HeaderFramedOutputStream(Console.OpenStandardOutput(), framingState);
             return new ModelContextProtocol.Server.StreamServerTransport(framedInput, framedOutput);
@@ -449,9 +464,12 @@ public class Program
         var dbForShutdown = host.Services.GetRequiredService<Database>();
         var batcherForShutdown = host.Services.GetRequiredService<WriteBatcher>();
         var shutdownTokenSrc = new CancellationTokenSource();
+        int shutdownRan = 0;
 
         async Task ShutdownAsync()
         {
+            if (Interlocked.Exchange(ref shutdownRan, 1) != 0) return;
+
             try
             {
                 using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));

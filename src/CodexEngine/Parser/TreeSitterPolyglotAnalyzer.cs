@@ -117,7 +117,22 @@ public class TreeSitterPolyglotAnalyzer
         var adapter = _registry.ResolveAdapter(filePath);
         var result = adapter.Analyze(filePath, codeContent);
 
-        string mode = (adapter.LanguageId == "csharp") ? "REAL_COMPILER_ANALYSIS" : "REAL_NATIVE_AST_ANALYSIS";
+        string mode;
+        if (adapter.LanguageId == "csharp")
+        {
+            mode = "REAL_COMPILER_ANALYSIS";
+        }
+        else if (result.AstRootNode != null &&
+                 (result.AstRootNode.Children.Count > 0 ||
+                  (!result.AstRootNode.Type.Equals("translation_unit", StringComparison.OrdinalIgnoreCase) &&
+                   !result.AstRootNode.Type.Equals("module", StringComparison.OrdinalIgnoreCase))))
+        {
+            mode = "REAL_NATIVE_AST_ANALYSIS";
+        }
+        else
+        {
+            mode = "DEGRADED_HEURISTIC_ANALYSIS";
+        }
 
         // Generic LSP enrichment for all languages if LSP analyzer is available
         if (_lspAnalyzer != null)

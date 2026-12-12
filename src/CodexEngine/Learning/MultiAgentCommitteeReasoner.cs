@@ -43,33 +43,67 @@ public class MultiAgentCommitteeReasoner
     private readonly DataFlowAnalyzer _dataFlowAnalyzer;
     private readonly Dictionary<string, SecurityAnalyzer> _securityAnalyzers;
 
-    private static string DetectLanguage(string codeContent)
+    private static string DetectLanguage(string codeContent, string? hintId = null)
     {
+        if (!string.IsNullOrWhiteSpace(hintId))
+        {
+            string ext = System.IO.Path.GetExtension(hintId).TrimStart('.').ToLowerInvariant();
+            string fromExt = ext switch
+            {
+                "cs" => "csharp",
+                "py" => "python",
+                "ts" or "tsx" => "typescript",
+                "js" or "jsx" => "javascript",
+                "rs" => "rust",
+                "go" => "go",
+                "java" => "java",
+                "cpp" or "cc" or "cxx" or "hpp" => "cpp",
+                "c" or "h" => "c",
+                "rb" => "ruby",
+                "php" => "php",
+                "kt" or "kts" => "kotlin",
+                "swift" => "swift",
+                "sh" or "bash" => "shell",
+                "sql" => "sql",
+                "sol" => "solidity",
+                "html" or "htm" => "html",
+                _ => string.Empty
+            };
+            if (!string.IsNullOrEmpty(fromExt)) return fromExt;
+        }
+
         if (string.IsNullOrWhiteSpace(codeContent)) return "unknown";
 
         string trimmed = codeContent.TrimStart();
 
         // Shebang detection
-        if (trimmed.StartsWith("#!/usr/bin/env python") || trimmed.StartsWith("#!/usr/bin/python")) return "python";
-        if (trimmed.StartsWith("#!/bin/bash") || trimmed.StartsWith("#!/bin/sh") || trimmed.StartsWith("#!/usr/bin/env bash")) return "shell";
-        if (trimmed.StartsWith("#!/usr/bin/env node")) return "javascript";
+        if (trimmed.StartsWith("#!/usr/bin/env python", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("#!/usr/bin/python", StringComparison.OrdinalIgnoreCase)) return "python";
+        if (trimmed.StartsWith("#!/bin/bash", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("#!/bin/sh", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("#!/usr/bin/env bash", StringComparison.OrdinalIgnoreCase)) return "shell";
+        if (trimmed.StartsWith("#!/usr/bin/env node", StringComparison.OrdinalIgnoreCase)) return "javascript";
 
-        // Distinct language syntax patterns
+        // Distinct language syntax patterns (Multiline aware)
+        if (Regex.IsMatch(trimmed, @"<\?php\b")) return "php";
+        if (Regex.IsMatch(trimmed, @"^\s*(import\s+java\.|package\s+[a-z0-9_.]+\s*;|System\.out\.print)", RegexOptions.Multiline)) return "java";
         if (codeContent.Contains("unsafe ") || codeContent.Contains("Marshal.") || codeContent.Contains("Console.WriteLine") ||
-            (Regex.IsMatch(trimmed, @"^\s*(using\s+System|namespace\s+\w+|public\s+(unsafe\s+)?(record|class|struct|void)\s+|[a-zA-Z0-9_.]+\s+\w+\s*\{)") 
+            (Regex.IsMatch(trimmed, @"^\s*(using\s+System|namespace\s+\w+|public\s+(?:unsafe\s+|sealed\s+|abstract\s+|static\s+|partial\s+)?(?:record|class|struct|interface|void)\s+)", RegexOptions.Multiline)
              && !trimmed.Contains("import java.") && !trimmed.Contains("System.out"))) return "csharp";
-        if (Regex.IsMatch(trimmed, @"^\s*(import\s+java\.|package\s+[a-z0-9_.]+\s*;|System\.out\.print)")) return "java";
-        if (Regex.IsMatch(trimmed, @"^\s*(use\s+std|fn\s+\w+|pub\s+(fn|struct|enum|trait|mod))")) return "rust";
-        if (Regex.IsMatch(trimmed, @"^\s*(<!DOCTYPE|<html|<script|<div)")) return "html";
-        if (Regex.IsMatch(trimmed, @"^\s*(pragma\s+solidity|contract\s+\w+)")) return "solidity";
-        if (Regex.IsMatch(trimmed, @"^\s*(package\s+main|import\s+""[^""]+""|import\s*\()")) return "go";
-        if (Regex.IsMatch(trimmed, @"^\s*(import\s+\w+|def\s+\w+|class\s+\w+:)") && !trimmed.Contains("public ")) return "python";
-        if (Regex.IsMatch(trimmed, @"^\s*(import\s+\{?\s*\w+|const\s+\w+|let\s+\w+|var\s+\w+|function\s+\w+|interface\s+|type\s+)")) return "typescript";
-        if (Regex.IsMatch(trimmed, @"^\s*(#include|int\s+main|void\s+\w+)")) return "cpp";
-        if (Regex.IsMatch(trimmed, @"^\s*(CREATE\s+TABLE|SELECT\s+|INSERT\s+INTO|UPDATE\s+|DELETE\s+FROM)")) return "sql";
+        if (Regex.IsMatch(trimmed, @"^\s*(use\s+std|fn\s+\w+|pub\s+(?:fn|struct|enum|trait|mod))\b", RegexOptions.Multiline)) return "rust";
+        if (Regex.IsMatch(trimmed, @"^\s*(<!DOCTYPE|<html|<script|<div)\b", RegexOptions.Multiline | RegexOptions.IgnoreCase)) return "html";
+        if (Regex.IsMatch(trimmed, @"^\s*(pragma\s+solidity|contract\s+\w+)\b", RegexOptions.Multiline)) return "solidity";
+        if (Regex.IsMatch(trimmed, @"^\s*(package\s+main|func\s+\w+\s*\()", RegexOptions.Multiline) && !codeContent.Contains("import Foundation")) return "go";
+        if (Regex.IsMatch(trimmed, @"^\s*(?:async\s+)?def\s+\w+\s*\([^)]*\)\s*(?:->\s*[^:]+)?:", RegexOptions.Multiline) ||
+            Regex.IsMatch(trimmed, @"^\s*(?:from\s+\w+\s+import\s+|import\s+\w+|class\s+\w+(?:\([^)]*\))?:)", RegexOptions.Multiline) && !codeContent.Contains("public ")) return "python";
+        if (Regex.IsMatch(trimmed, @"^\s*(?:export\s+)?(?:interface|type)\s+\w+|:\s*(?:string|number|boolean|unknown|any)\b", RegexOptions.Multiline)) return "typescript";
+        if (Regex.IsMatch(trimmed, @"^\s*(?:export\s+)?(?:const|let|var|function)\s+\w+", RegexOptions.Multiline)) return "javascript";
+        if (Regex.IsMatch(trimmed, @"^\s*#include\b", RegexOptions.Multiline)) return "cpp";
+        if (Regex.IsMatch(trimmed, @"^\s*(CREATE\s+TABLE|SELECT\s+|INSERT\s+INTO|UPDATE\s+|DELETE\s+FROM)\b", RegexOptions.Multiline | RegexOptions.IgnoreCase)) return "sql";
+        if (Regex.IsMatch(trimmed, @"^\s*def\s+\w+", RegexOptions.Multiline) && Regex.IsMatch(trimmed, @"^\s*end\s*$", RegexOptions.Multiline)) return "ruby";
 
         // Fallback checks
-        if (codeContent.Contains("unsafe ") || codeContent.Contains("Marshal.") || codeContent.Contains("Console.WriteLine") || codeContent.Contains("namespace ") || codeContent.Contains("public record") || (codeContent.Contains("public class") && !codeContent.Contains("System.out.println") && !codeContent.Contains("import java."))) return "csharp";
+        if (codeContent.Contains("namespace ") || codeContent.Contains("public record") || (codeContent.Contains("public class") && !codeContent.Contains("System.out.println") && !codeContent.Contains("import java."))) return "csharp";
         if (codeContent.Contains("System.out.println") || codeContent.Contains("public static void main") || codeContent.Contains("import java.")) return "java";
         if (codeContent.Contains("print(") && (codeContent.Contains("def ") || codeContent.Contains("class "))) return "python";
         if (codeContent.Contains("console.log") && (codeContent.Contains("const ") || codeContent.Contains("let ") || codeContent.Contains("function "))) return "javascript";
@@ -124,7 +158,7 @@ public class MultiAgentCommitteeReasoner
         var votes = new List<AgentVote>();
 
         // Detect language for multi-lingual analysis
-        string detectedLang = DetectLanguage(codeContent);
+        string detectedLang = DetectLanguage(codeContent, proposalId);
         bool isCSharp = detectedLang.Equals("csharp", StringComparison.OrdinalIgnoreCase);
 
         // === 1. SecurityAgent (Weight = 0.35) ===
@@ -160,14 +194,20 @@ public class MultiAgentCommitteeReasoner
             allFindings.AddRange(taintResult.SecurityFindings);
         }
 
-        bool secApprove = allFindings.Count == 0;
+        // Deduplicate findings on (RuleId, LineNumber) so overlapping analyzers don't double-penalize the same line
+        var dedupedFindings = allFindings
+            .GroupBy(f => (RuleId: f.RuleId.ToUpperInvariant(), f.LineNumber))
+            .Select(g => g.OrderByDescending(f => SeverityRank(f.Severity)).First())
+            .ToList();
+
+        bool secApprove = dedupedFindings.Count == 0;
         double penalty = 0.0;
-        foreach (var finding in allFindings)
+        foreach (var finding in dedupedFindings)
         {
             if (finding.Severity.Equals("CRITICAL", StringComparison.OrdinalIgnoreCase))
-                penalty += 0.40;
+                penalty += 0.60;
             else if (finding.Severity.Equals("HIGH", StringComparison.OrdinalIgnoreCase))
-                penalty += 0.25;
+                penalty += 0.35;
             else
                 penalty += 0.10; // Medium/Low/Unspecified
         }
@@ -175,7 +215,7 @@ public class MultiAgentCommitteeReasoner
         double secScore = secApprove ? 1.0 : Math.Max(0.1, 1.0 - penalty);
         string secRationale = secApprove
             ? $"{detectedLang} security analysis verified 0 vulnerabilities"
-            : $"{allFindings.Count} security findings detected in {detectedLang} code";
+            : $"{dedupedFindings.Count} security findings detected in {detectedLang} code";
 
         votes.Add(new AgentVote("SecurityAgent", "Cybersecurity & Taint Verification", 0.35, secApprove, secScore, secRationale));
 
@@ -239,7 +279,7 @@ public class MultiAgentCommitteeReasoner
             functionCount = Math.Max(1, functionCount);
             double avgConditionalComplexity = (double)totalConditionals / functionCount;
 
-            bool usesModernSyntax = codeContent.Contains("=>") || codeContent.Contains("lambda") || codeContent.Contains("=>");
+            bool usesModernSyntax = codeContent.Contains("=>") || codeContent.Contains("lambda");
             bool usesTypeAnnotations = codeContent.Contains(": string") || codeContent.Contains(": int") || codeContent.Contains("->");
 
             readScore = 0.6;
@@ -255,7 +295,7 @@ public class MultiAgentCommitteeReasoner
 
         votes.Add(new AgentVote("ReadabilityAgent", "Clean Code & Modern Architecture", 0.30, readScore >= 0.60, readScore, readRationale));
 
-        bool hasCriticalOrHighVeto = allFindings.Any(f => 
+        bool hasCriticalOrHighVeto = dedupedFindings.Any(f => 
             f.Severity.Equals("CRITICAL", StringComparison.OrdinalIgnoreCase) || 
             f.Severity.Equals("HIGH", StringComparison.OrdinalIgnoreCase));
 
@@ -281,4 +321,13 @@ public class MultiAgentCommitteeReasoner
 
         return new CommitteeDecisionResult(finalApproved, weightedScore, votes, summary);
     }
+
+    private static int SeverityRank(string severity) => severity.ToUpperInvariant() switch
+    {
+        "CRITICAL" => 4,
+        "HIGH" => 3,
+        "MEDIUM" => 2,
+        "LOW" => 1,
+        _ => 0
+    };
 }

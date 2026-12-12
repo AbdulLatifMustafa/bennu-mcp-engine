@@ -12,9 +12,7 @@ public class IgnoreFilter
 {
     private static readonly HashSet<string> DefaultIgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
-        "bin", "obj", "node_modules", ".git", ".vs", ".codex", "packages", "dist", "build", "tests", "test",
-        "target", "vendor", "out", "coverage", "venv", ".venv", "__pycache__", ".idea", ".next", ".nuxt",
-        ".nuget", ".terraform", "bundle", ".turbo", ".cache", ".output", "bower_components", ".pytest_cache"
+        "bin", "obj", "node_modules", ".git", ".vs", ".codex", "packages", "dist", "build", "tests", "test"
     };
 
     private readonly string _projectRoot;
@@ -83,8 +81,18 @@ public class IgnoreFilter
             return true;
         }
 
-        // 1. Check default ignored directory names in path segments (works for absolute or relative paths)
-        string[] segments = path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        string fullPath = Path.IsPathRooted(path) ? Path.GetFullPath(path) : Path.GetFullPath(Path.Combine(_projectRoot, path));
+        string relativePath = Path.GetRelativePath(_projectRoot, fullPath).Replace('\\', '/');
+        bool isInsideProject = !relativePath.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relativePath);
+
+        if (relativePath == ".")
+        {
+            return false;
+        }
+
+        // 1. Check default ignored directory names on project-relative path (if inside project) or raw path (for synthetic paths)
+        string pathToScan = isInsideProject ? relativePath : path;
+        string[] segments = pathToScan.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
         foreach (var segment in segments)
         {
             if (DefaultIgnoredDirectories.Contains(segment) ||
@@ -96,10 +104,7 @@ public class IgnoreFilter
             }
         }
 
-        string fullPath = Path.IsPathRooted(path) ? Path.GetFullPath(path) : Path.GetFullPath(Path.Combine(_projectRoot, path));
-        string relativePath = Path.GetRelativePath(_projectRoot, fullPath).Replace('\\', '/');
-
-        if (relativePath.StartsWith("..", StringComparison.Ordinal) || relativePath == ".")
+        if (!isInsideProject)
         {
             return false;
         }

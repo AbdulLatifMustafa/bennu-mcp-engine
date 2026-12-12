@@ -91,8 +91,16 @@ public abstract class ExpertLanguageAdapterBase : ILanguageAdapter
                                 ci += 2;
                                 while (ci + 1 < line.Length && !(line[ci] == '*' && line[ci + 1] == '/'))
                                     ci++;
-                                if (ci + 1 < line.Length) ci += 2;
-                                inBlockComment = false;
+                                if (ci + 1 < line.Length)
+                                {
+                                    ci += 2;
+                                    inBlockComment = false;
+                                }
+                                else
+                                {
+                                    ci = line.Length;
+                                    inBlockComment = true;
+                                }
                                 stringRegions[i].Add((start, ci));
                                 continue;
                             }

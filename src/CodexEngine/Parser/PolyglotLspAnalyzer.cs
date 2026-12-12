@@ -90,6 +90,7 @@ public class PolyglotLspAnalyzer : IDisposable
     private readonly ConcurrentDictionary<string, Process> _activeProcesses = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Stream> _stdinStreams = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Stream> _stdoutStreams = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<(string Language, string Uri), int> _documentVersions = new();
     private readonly SemaphoreSlim _lock = new(1, 1);
     private int _requestId = 1;
 
@@ -237,7 +238,9 @@ public class PolyglotLspAnalyzer : IDisposable
                 };
 
                 process = new Process { StartInfo = psi };
+                process.ErrorDataReceived += (_, _) => { }; // Drain stderr continuously to avoid OS pipe buffer deadlocks
                 if (!process.Start()) return null;
+                process.BeginErrorReadLine();
 
                 _activeProcesses[language] = process;
                 _stdinStreams[language] = process.StandardInput.BaseStream;
@@ -265,7 +268,7 @@ public class PolyglotLspAnalyzer : IDisposable
                 var stdout = _stdoutStreams[language];
 
                 await WriteJsonRpcMessageAsync(stdin, initJson, initCts.Token).ConfigureAwait(false);
-                string initResponse = await ReadJsonRpcMessageAsync(stdout, initCts.Token).ConfigureAwait(false);
+                string initResponse = await ReadResponseForIdAsync(stdout, initId, initCts.Token).ConfigureAwait(false);
 
                 if (string.IsNullOrEmpty(initResponse))
                 {
@@ -288,17 +291,39 @@ public class PolyglotLspAnalyzer : IDisposable
             using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             requestCts.CancelAfter(TimeSpan.FromSeconds(10));
 
-            // Notify file open
-            string openJson = JsonSerializer.Serialize(new
+            string docUri = $"file:///{filePath.Replace('\\', '/')}";
+            var docKey = (language.ToLowerInvariant(), docUri);
+
+            if (_documentVersions.TryGetValue(docKey, out int prevVersion))
             {
-                jsonrpc = "2.0",
-                method = "textDocument/didOpen",
-                @params = new
+                int nextVersion = prevVersion + 1;
+                _documentVersions[docKey] = nextVersion;
+                string changeJson = JsonSerializer.Serialize(new
                 {
-                    textDocument = new { uri = $"file:///{filePath.Replace('\\', '/')}", languageId = language, version = 1, text = codeContent }
-                }
-            });
-            await WriteJsonRpcMessageAsync(activeStdin, openJson, requestCts.Token).ConfigureAwait(false);
+                    jsonrpc = "2.0",
+                    method = "textDocument/didChange",
+                    @params = new
+                    {
+                        textDocument = new { uri = docUri, version = nextVersion },
+                        contentChanges = new[] { new { text = codeContent } }
+                    }
+                });
+                await WriteJsonRpcMessageAsync(activeStdin, changeJson, requestCts.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                _documentVersions[docKey] = 1;
+                string openJson = JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0",
+                    method = "textDocument/didOpen",
+                    @params = new
+                    {
+                        textDocument = new { uri = docUri, languageId = language, version = 1, text = codeContent }
+                    }
+                });
+                await WriteJsonRpcMessageAsync(activeStdin, openJson, requestCts.Token).ConfigureAwait(false);
+            }
 
             // Request symbols
             int symId = Interlocked.Increment(ref _requestId);
@@ -309,12 +334,12 @@ public class PolyglotLspAnalyzer : IDisposable
                 method = "textDocument/documentSymbol",
                 @params = new
                 {
-                    textDocument = new { uri = $"file:///{filePath.Replace('\\', '/')}" }
+                    textDocument = new { uri = docUri }
                 }
             });
             await WriteJsonRpcMessageAsync(activeStdin, symbolJson, requestCts.Token).ConfigureAwait(false);
 
-            string symbolResponse = await ReadJsonRpcMessageAsync(activeStdout, requestCts.Token).ConfigureAwait(false);
+            string symbolResponse = await ReadResponseForIdAsync(activeStdout, symId, requestCts.Token).ConfigureAwait(false);
 
             var symbolsList = new List<string>();
             if (!string.IsNullOrEmpty(symbolResponse))
@@ -322,11 +347,7 @@ public class PolyglotLspAnalyzer : IDisposable
                 using var doc = JsonDocument.Parse(symbolResponse);
                 if (doc.RootElement.TryGetProperty("result", out var resultEl) && resultEl.ValueKind == JsonValueKind.Array)
                 {
-                    foreach (var item in resultEl.EnumerateArray())
-                    {
-                        if (item.TryGetProperty("name", out var nameProp))
-                            symbolsList.Add(nameProp.GetString() ?? string.Empty);
-                    }
+                    CollectDocumentSymbolsRecursive(resultEl, symbolsList);
                 }
             }
 
@@ -353,6 +374,29 @@ public class PolyglotLspAnalyzer : IDisposable
         }
         _stdinStreams.TryRemove(language, out _);
         _stdoutStreams.TryRemove(language, out _);
+
+        foreach (var key in _documentVersions.Keys.Where(k => k.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            _documentVersions.TryRemove(key, out _);
+        }
+    }
+
+    private static void CollectDocumentSymbolsRecursive(JsonElement arrayElement, List<string> target)
+    {
+        foreach (var item in arrayElement.EnumerateArray())
+        {
+            if (item.TryGetProperty("name", out var nameProp))
+            {
+                string? name = nameProp.GetString();
+                if (!string.IsNullOrWhiteSpace(name))
+                    target.Add(name);
+            }
+
+            if (item.TryGetProperty("children", out var childrenProp) && childrenProp.ValueKind == JsonValueKind.Array)
+            {
+                CollectDocumentSymbolsRecursive(childrenProp, target);
+            }
+        }
     }
 
     private static async Task WriteJsonRpcMessageAsync(Stream stream, string jsonPayload, CancellationToken ct)
@@ -366,33 +410,76 @@ public class PolyglotLspAnalyzer : IDisposable
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
+    private static async Task<string> ReadResponseForIdAsync(Stream stream, int expectedId, CancellationToken ct)
+    {
+        const int maxMessagesToSkip = 64;
+        for (int attempt = 0; attempt < maxMessagesToSkip; attempt++)
+        {
+            string msg = await ReadJsonRpcMessageAsync(stream, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(msg)) return string.Empty;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(msg);
+                if (doc.RootElement.TryGetProperty("id", out var idEl) &&
+                    idEl.ValueKind == JsonValueKind.Number &&
+                    idEl.TryGetInt32(out int msgId) &&
+                    msgId == expectedId)
+                {
+                    return msg;
+                }
+            }
+            catch
+            {
+                return msg;
+            }
+        }
+        return string.Empty;
+    }
+
     private static async Task<string> ReadJsonRpcMessageAsync(Stream stream, CancellationToken ct)
     {
-        var headerBuilder = new StringBuilder();
-        int b;
-        while ((b = stream.ReadByte()) != -1)
+        const int maxHeaderBytes = 16 * 1024;
+        const int maxPayloadBytes = 16 * 1024 * 1024;
+
+        var headerBytes = new List<byte>(128);
+        byte[] singleByte = new byte[1];
+
+        while (headerBytes.Count < maxHeaderBytes)
         {
-            char c = (char)b;
-            headerBuilder.Append(c);
-            if (headerBuilder.ToString().EndsWith("\r\n\r\n"))
+            int read = await stream.ReadAsync(singleByte.AsMemory(0, 1), ct).ConfigureAwait(false);
+            if (read == 0) return string.Empty;
+
+            headerBytes.Add(singleByte[0]);
+            int n = headerBytes.Count;
+            if (n >= 4 &&
+                headerBytes[n - 4] == (byte)'\r' &&
+                headerBytes[n - 3] == (byte)'\n' &&
+                headerBytes[n - 2] == (byte)'\r' &&
+                headerBytes[n - 1] == (byte)'\n')
+            {
                 break;
+            }
         }
 
-        string headers = headerBuilder.ToString();
+        string headers = Encoding.ASCII.GetString(headerBytes.ToArray());
         var match = Regex.Match(headers, @"Content-Length:\s*(\d+)", RegexOptions.IgnoreCase);
-        if (!match.Success) return string.Empty;
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, out int contentLength))
+            return string.Empty;
 
-        int contentLength = int.Parse(match.Groups[1].Value);
+        if (contentLength <= 0 || contentLength > maxPayloadBytes)
+            return string.Empty;
+
         byte[] buffer = new byte[contentLength];
-        int bytesRead = 0;
-        while (bytesRead < contentLength)
+        int totalRead = 0;
+        while (totalRead < contentLength)
         {
-            int read = await stream.ReadAsync(buffer.AsMemory(bytesRead, contentLength - bytesRead), ct).ConfigureAwait(false);
+            int read = await stream.ReadAsync(buffer.AsMemory(totalRead, contentLength - totalRead), ct).ConfigureAwait(false);
             if (read == 0) break;
-            bytesRead += read;
+            totalRead += read;
         }
 
-        return Encoding.UTF8.GetString(buffer, 0, bytesRead);
+        return totalRead == contentLength ? Encoding.UTF8.GetString(buffer, 0, totalRead) : string.Empty;
     }
 
     private static LspAnalysisResult AnalyzeManagedSemanticTokens(string language, string filePath, string codeContent)

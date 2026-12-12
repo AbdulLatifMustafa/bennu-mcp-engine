@@ -7,31 +7,57 @@ using System.Threading.Tasks;
 namespace CodexEngine.Mcp;
 
 /// <summary>
-/// Implements adaptive dual-mode MCP Stdio stream wrapping.
+/// Implements dual-mode MCP Stdio stream wrapping.
 /// Converts incoming standard MCP LSP-framed messages ("Content-Length: N\r\n\r\n{...}") 
 /// AND line-delimited JSON messages ("{...}\n") into a unified stream for the MCP server,
-/// and dynamically frames outgoing JSON-RPC messages according to the client's transport format.
+/// and frames outgoing JSON-RPC messages with standard "Content-Length: N\r\n\r\n" headers.
 /// </summary>
 public static class McpStdioHeaderTransport
 {
-    public class FramingState
+    public sealed class FramingState
     {
-        public bool IsHeaderFramed { get; set; } = false;
-        public bool HasDetectedFraming { get; set; } = false;
-    }
+        private volatile bool _useContentLength;
+        private volatile bool _hasDetectedFraming;
 
-    private static readonly FramingState DefaultState = new();
+        public FramingState(bool defaultUseContentLength = false)
+        {
+            _useContentLength = defaultUseContentLength;
+        }
+
+        public bool UseContentLength
+        {
+            get => _useContentLength;
+            set
+            {
+                _useContentLength = value;
+                _hasDetectedFraming = true;
+            }
+        }
+
+        public bool IsHeaderFramed
+        {
+            get => _useContentLength;
+            set => UseContentLength = value;
+        }
+
+        public bool HasDetectedFraming
+        {
+            get => _hasDetectedFraming;
+            set => _hasDetectedFraming = value;
+        }
+    }
 
     public class HeaderFramedInputStream : Stream
     {
+        private const int MaxContentLengthBytes = 16 * 1024 * 1024;
         private readonly Stream _innerStream;
+        private readonly FramingState? _framingState;
         private readonly MemoryStream _readBuffer = new();
-        private readonly FramingState _state;
 
-        public HeaderFramedInputStream(Stream innerStream, FramingState? state = null)
+        public HeaderFramedInputStream(Stream innerStream, FramingState? framingState = null)
         {
             _innerStream = innerStream ?? throw new ArgumentNullException(nameof(innerStream));
-            _state = state ?? DefaultState;
+            _framingState = framingState;
         }
 
         public override bool CanRead => true;
@@ -60,22 +86,26 @@ public static class McpStdioHeaderTransport
             _readBuffer.SetLength(0);
             _readBuffer.Position = 0;
 
-            string? firstLine = await ReadLineInternalAsync(_innerStream, cancellationToken).ConfigureAwait(false);
-            if (firstLine == null)
+            string? firstLine;
+            do
             {
-                return 0; // EOF
+                firstLine = await ReadLineInternalAsync(_innerStream, cancellationToken).ConfigureAwait(false);
+                if (firstLine == null)
+                {
+                    return 0; // EOF
+                }
             }
+            while (string.IsNullOrWhiteSpace(firstLine));
 
             string jsonMessage;
             if (firstLine.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
             {
-                _state.IsHeaderFramed = true;
-                _state.HasDetectedFraming = true;
+                if (_framingState != null) _framingState.UseContentLength = true;
 
                 string lengthStr = firstLine.Substring("Content-Length:".Length).Trim();
-                if (!int.TryParse(lengthStr, out int contentLength))
+                if (!int.TryParse(lengthStr, out int contentLength) || contentLength < 0 || contentLength > MaxContentLengthBytes)
                 {
-                    contentLength = 0;
+                    throw new InvalidDataException($"Invalid MCP Content-Length header value: '{lengthStr}'.");
                 }
 
                 // Read headers until empty line
@@ -87,6 +117,8 @@ public static class McpStdioHeaderTransport
                         break;
                     }
                 }
+
+                if (contentLength == 0) return 0;
 
                 // Read payload of length contentLength
                 byte[] payload = new byte[contentLength];
@@ -109,15 +141,16 @@ public static class McpStdioHeaderTransport
                     return 0;
                 }
 
+                if (totalRead < contentLength)
+                {
+                    return 0; // Partial frame before EOF
+                }
+
                 jsonMessage = Encoding.UTF8.GetString(payload, 0, totalRead);
             }
             else
             {
-                if (!_state.HasDetectedFraming)
-                {
-                    _state.IsHeaderFramed = false;
-                    _state.HasDetectedFraming = true;
-                }
+                if (_framingState != null) _framingState.UseContentLength = false;
                 jsonMessage = firstLine;
             }
 
@@ -169,13 +202,13 @@ public static class McpStdioHeaderTransport
     public class HeaderFramedOutputStream : Stream
     {
         private readonly Stream _innerStream;
+        private readonly FramingState? _framingState;
         private readonly MemoryStream _lineBuffer = new();
-        private readonly FramingState _state;
 
-        public HeaderFramedOutputStream(Stream innerStream, FramingState? state = null)
+        public HeaderFramedOutputStream(Stream innerStream, FramingState? framingState = null)
         {
             _innerStream = innerStream ?? throw new ArgumentNullException(nameof(innerStream));
-            _state = state ?? DefaultState;
+            _framingState = framingState;
         }
 
         public override bool CanRead => false;
@@ -205,22 +238,21 @@ public static class McpStdioHeaderTransport
                 if (!string.IsNullOrEmpty(lineStr))
                 {
                     byte[] payload = Encoding.UTF8.GetBytes(lineStr);
-
-                    if (_state.IsHeaderFramed)
+                    if (_framingState != null && !_framingState.UseContentLength)
                     {
-                        // LSP Content-Length Framing
-                        string header = $"Content-Length: {payload.Length}\r\n\r\n";
-                        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
-
-                        await _innerStream.WriteAsync(headerBytes.AsMemory(), cancellationToken).ConfigureAwait(false);
-                        await _innerStream.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
-                        await _innerStream.WriteAsync(Encoding.UTF8.GetBytes("\r\n").AsMemory(), cancellationToken).ConfigureAwait(false);
+                        // Standard NDJSON mode (one JSON-RPC message per newline)
+                        byte[] lineOut = new byte[payload.Length + 1];
+                        Buffer.BlockCopy(payload, 0, lineOut, 0, payload.Length);
+                        lineOut[payload.Length] = (byte)'\n';
+                        await _innerStream.WriteAsync(lineOut.AsMemory(), cancellationToken).ConfigureAwait(false);
                     }
                     else
                     {
-                        // Standard MCP Newline-Delimited JSON
+                        // LSP/MCP Content-Length header framing mode
+                        string header = $"Content-Length: {payload.Length}\r\n\r\n";
+                        byte[] headerBytes = Encoding.ASCII.GetBytes(header);
+                        await _innerStream.WriteAsync(headerBytes.AsMemory(), cancellationToken).ConfigureAwait(false);
                         await _innerStream.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
-                        await _innerStream.WriteAsync(Encoding.UTF8.GetBytes("\n").AsMemory(), cancellationToken).ConfigureAwait(false);
                     }
                 }
             }

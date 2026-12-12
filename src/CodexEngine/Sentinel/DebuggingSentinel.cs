@@ -46,9 +46,10 @@ public class SentinelThresholds
 public class DebuggingSentinel
 {
     private readonly SentinelThresholds _thresholds;
-    private readonly ConcurrentBag<StruggleSignal> _struggles = new();
-    private readonly ConcurrentBag<(string FilePath, DateTime Timestamp)> _fileAccesses = new();
-    private readonly ConcurrentBag<(string FilePath, string ContentHash, DateTime Timestamp)> _fileEdits = new();
+    private readonly object _stateLock = new();
+    private readonly List<StruggleSignal> _struggles = new();
+    private readonly List<(string FilePath, DateTime Timestamp)> _fileAccesses = new();
+    private readonly List<(string FilePath, string ContentHash, DateTime Timestamp)> _fileEdits = new();
     private DateTime _sessionStartTime = DateTime.UtcNow;
 
     private readonly AdaptiveErrorBudget? _errorBudget;
@@ -120,7 +121,12 @@ public class DebuggingSentinel
             string.IsNullOrWhiteSpace(reason) ? "Unspecified struggle" : reason.Trim(),
             timestamp ?? DateTime.UtcNow
         );
-        _struggles.Add(signal);
+        lock (_stateLock)
+        {
+            _struggles.Add(signal);
+            var retainCutoff = signal.Timestamp.AddHours(-2);
+            _struggles.RemoveAll(s => s.Timestamp < retainCutoff);
+        }
 
         // Persist to SQLite
         _writeBatcher?.Enqueue(new RecordStruggleSignalOp(
@@ -149,22 +155,36 @@ public class DebuggingSentinel
 
         var now = timestamp ?? DateTime.UtcNow;
         string normalizedPath = filePath.Trim();
-        _fileAccesses.Add((normalizedPath, now));
 
-        // 1) RapidFileSwitching: > 4 distinct files switched within 60s
+        int distinctFiles;
+        int fileReopenCount;
         var rfsCutoff = now.AddSeconds(-_thresholds.RapidFileSwitchingWindowSeconds);
-        var recentAccesses = _fileAccesses.Where(a => a.Timestamp >= rfsCutoff).ToList();
-        int distinctFiles = recentAccesses.Select(a => a.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var rrCutoff = now.AddSeconds(-_thresholds.RepeatedReopenWindowSeconds);
+        var maxWindowSeconds = Math.Max(_thresholds.RapidFileSwitchingWindowSeconds, _thresholds.RepeatedReopenWindowSeconds);
+        var pruneCutoff = now.AddSeconds(-Math.Max(maxWindowSeconds * 2, 3600));
+
+        lock (_stateLock)
+        {
+            _fileAccesses.Add((normalizedPath, now));
+            _fileAccesses.RemoveAll(a => a.Timestamp < pruneCutoff);
+
+            distinctFiles = _fileAccesses
+                .Where(a => a.Timestamp >= rfsCutoff)
+                .Select(a => a.FilePath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+
+            fileReopenCount = _fileAccesses
+                .Count(a => a.Timestamp >= rrCutoff && a.FilePath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 1) RapidFileSwitching: > threshold distinct files switched within window
         if (distinctFiles > _thresholds.RapidFileSwitchingThreshold)
         {
             ReportStruggle(normalizedPath, "RapidFileSwitching", now);
         }
 
-        // 2) RepeatedReopen: opening same file > 3 times within 3 mins
-        var rrCutoff = now.AddSeconds(-_thresholds.RepeatedReopenWindowSeconds);
-        int fileReopenCount = recentAccesses
-            .Where(a => a.Timestamp >= rrCutoff && a.FilePath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
-            .Count();
+        // 2) RepeatedReopen: opening same file > threshold times within RepeatedReopenWindowSeconds
         if (fileReopenCount > _thresholds.RepeatedReopenThreshold)
         {
             ReportStruggle(normalizedPath, "RepeatedReopen", now);
@@ -178,7 +198,7 @@ public class DebuggingSentinel
     }
 
     /// <summary>
-    /// Records file content edit hash and detects rapid undo/redo hash oscillations within 2 mins.
+    /// Records file content edit hash and detects rapid undo/redo hash oscillations within window.
     /// </summary>
     public void RecordFileEdit(string filePath, string contentHash, DateTime? timestamp = null)
     {
@@ -187,17 +207,25 @@ public class DebuggingSentinel
         var now = timestamp ?? DateTime.UtcNow;
         string normalizedPath = filePath.Trim();
         string hash = contentHash.Trim();
-        _fileEdits.Add((normalizedPath, hash, now));
 
-        // 4) RapidUndoRedo: rapid hash oscillation within 2 mins
         var rurCutoff = now.AddSeconds(-_thresholds.RapidUndoRedoWindowSeconds);
-        var fileHashes = _fileEdits
-            .Where(e => e.Timestamp >= rurCutoff && e.FilePath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(e => e.Timestamp)
-            .Select(e => e.ContentHash)
-            .ToList();
+        var pruneCutoff = now.AddSeconds(-Math.Max(_thresholds.RapidUndoRedoWindowSeconds * 2, 3600));
+        List<string> fileHashes;
 
-        if (HasHashOscillation(fileHashes))
+        lock (_stateLock)
+        {
+            _fileEdits.Add((normalizedPath, hash, now));
+            _fileEdits.RemoveAll(e => e.Timestamp < pruneCutoff);
+
+            fileHashes = _fileEdits
+                .Where(e => e.Timestamp >= rurCutoff && e.FilePath.Equals(normalizedPath, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e => e.Timestamp)
+                .Select(e => e.ContentHash)
+                .ToList();
+        }
+
+        // 4) RapidUndoRedo: rapid hash oscillation within window (respecting threshold)
+        if (fileHashes.Count >= _thresholds.RapidUndoRedoThreshold && HasHashOscillation(fileHashes))
         {
             ReportStruggle(normalizedPath, "RapidUndoRedo", now);
         }
@@ -243,7 +271,10 @@ public class DebuggingSentinel
         if (string.IsNullOrWhiteSpace(filePath)) return false;
 
         var cutoff = DateTime.UtcNow.AddMinutes(-30);
-        return _struggles.Any(s => s.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase) && s.Timestamp >= cutoff);
+        lock (_stateLock)
+        {
+            return _struggles.Any(s => s.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase) && s.Timestamp >= cutoff);
+        }
     }
 
     /// <summary>
@@ -253,7 +284,10 @@ public class DebuggingSentinel
     {
         var currentTime = now ?? DateTime.UtcNow;
         var cutoff = currentTime.AddMinutes(-60);
-        return _struggles.Where(s => s.Timestamp >= cutoff).OrderByDescending(s => s.Timestamp).ToList();
+        lock (_stateLock)
+        {
+            return _struggles.Where(s => s.Timestamp >= cutoff).OrderByDescending(s => s.Timestamp).ToList();
+        }
     }
 
     /// <summary>
@@ -288,19 +322,17 @@ public class DebuggingSentinel
     /// </summary>
     public void ClearStruggles(string? filePath = null)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
+        lock (_stateLock)
         {
-            _struggles.Clear();
-            _fileAccesses.Clear();
-            _fileEdits.Clear();
-            return;
-        }
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                _struggles.Clear();
+                _fileAccesses.Clear();
+                _fileEdits.Clear();
+                return;
+            }
 
-        var itemsToKeep = _struggles.Where(s => !s.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase)).ToList();
-        _struggles.Clear();
-        foreach (var item in itemsToKeep)
-        {
-            _struggles.Add(item);
+            _struggles.RemoveAll(s => s.FilePath.Equals(filePath, StringComparison.OrdinalIgnoreCase));
         }
     }
 

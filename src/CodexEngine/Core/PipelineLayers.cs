@@ -212,6 +212,7 @@ public partial class UnifiedIntelligencePipeline
                     .Select(kvp => (Dimension: kvp.Key, Alpha: kvp.Value * 20, Beta: (1.0 - kvp.Value) * 20))
                     .ToList();
                 var result = _thompsonSampler.SelectOptimalPreference(candidatesTS);
+                CodexEngine.Audit.FullSystemConnectivityAuditor.TrackInvocation("ThompsonSamplingLearner");
                 EngineLogStream.Log($"Layer 8.5 (Thompson Sampling): Optimal Preference = {result.SelectedDimension}");
                 return result;
             }
@@ -245,7 +246,15 @@ public partial class UnifiedIntelligencePipeline
     {
         try
         {
-            var recentFiles = workingSnapshot.Select(w => Path.GetFileName(w.FilePath)).ToList();
+            var recentFiles = new List<string>(workingSnapshot.Count);
+            foreach (var item in workingSnapshot)
+            {
+                string fileName = Path.GetFileName(item.FilePath);
+                if (recentFiles.Count == 0 || !recentFiles[^1].Equals(fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    recentFiles.Add(fileName);
+                }
+            }
             if (recentFiles.Count > 1)
             {
                 _temporalMiner.RecordSessionSequence(recentFiles);
@@ -487,7 +496,7 @@ public partial class UnifiedIntelligencePipeline
             string? semEnrichJson = semanticEnrichment != null
                 ? JsonSerializer.Serialize(semanticEnrichment)
                 : null;
-            const int AnalysisVersion = 2;
+            int analysisVersion = GetCacheVersion();
             _writeBatcher?.Enqueue(new UpsertFileAnalysisCacheOp(
                 _projectPath,
                 filePath,
@@ -496,7 +505,7 @@ public partial class UnifiedIntelligencePipeline
                 JsonSerializer.Serialize(allSecurityFindings.Select(f => new { f.RuleId, f.Description, f.LineNumber, f.Severity }).ToList()),
                 JsonSerializer.Serialize(allStylePatterns),
                 semEnrichJson,
-                AnalysisVersion,
+                analysisVersion,
                 committeeResult?.FinalApproved == true ? "APPROVED" : "REJECTED",
                 committeeResult?.WeightedApprovalScore ?? 0.0,
                 intentResult?.PrimaryIntent.ToString() ?? "Unknown",

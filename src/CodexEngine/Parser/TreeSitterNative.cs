@@ -106,16 +106,18 @@ public static class TreeSitterNative
         }
 
         var grammar = TreeSitterGrammarRegistry.Instance.ResolveByLanguageId(language);
+        string resolvedLang = grammar?.LanguageId ?? language;
         string grammarName = grammar?.GrammarName ?? language;
-        var routerResult = NativeFallbackRouter.Instance.Route(language, grammarName, codeContent);
+        var routerResult = NativeFallbackRouter.Instance.Route(resolvedLang, grammarName, codeContent);
         return routerResult.AstRoot ?? new TreeSitterNode("translation_unit", codeContent, 1, 0, codeContent.Split('\n').Length, 0, Array.Empty<TreeSitterNode>());
     }
 
     public static List<NativeTreeSitterRuntime.QueryMatch> Query(string language, string codeContent, string queryPattern)
     {
         var grammar = TreeSitterGrammarRegistry.Instance.ResolveByLanguageId(language);
+        string resolvedLang = grammar?.LanguageId ?? language;
         string grammarName = grammar?.GrammarName ?? language;
-        return NativeTreeSitterRuntime.ExecuteQuery(language, grammarName, codeContent, queryPattern);
+        return NativeTreeSitterRuntime.ExecuteQuery(resolvedLang, grammarName, codeContent, queryPattern);
     }
 
     public static TreeSitterNode ParseManaged(string language, string codeContent)

@@ -117,6 +117,8 @@ public static class UniversalSemanticEngine
         int comma = text.IndexOfAny(new[] { ' ', '(', '{', '\n', '\r' });
         string firstName = comma > 0 ? text[..comma] : text;
 
+        bool pushedScope = false;
+
         if (IsDeclarationType(type))
         {
             string name = ExtractDeclarationName(node, type, firstName);
@@ -133,6 +135,7 @@ public static class UniversalSemanticEngine
                 {
                     scopeStack.Add(name);
                     scopes.Add(new SemanticScope(name, kind, scopeStack.Count - 1, 0));
+                    pushedScope = true;
                 }
             }
         }
@@ -187,17 +190,29 @@ public static class UniversalSemanticEngine
             Walk(child, depth + 1, scopeStack, decls, refs, calls, scopes);
         }
 
-        if (IsScopeIntroducer(type) && scopeStack.Count > 1)
+        if (pushedScope && scopeStack.Count > 1)
         {
-            if (scopeStack[^1] == firstName || scopeStack.Count > 1)
-            {
-                scopeStack.RemoveAt(scopeStack.Count - 1);
-            }
+            scopeStack.RemoveAt(scopeStack.Count - 1);
         }
     }
 
+    private static readonly HashSet<string> RootContainerTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "module", "program", "source_file", "translation_unit", "compilation_unit", "fragment", "block", "statement_block"
+    };
+
+    private static readonly HashSet<string> LanguageKeywords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "def", "class", "async", "await", "fn", "func", "function", "using", "import", "from",
+        "package", "namespace", "public", "private", "protected", "internal", "static", "export",
+        "return", "if", "elif", "else", "for", "while", "var", "let", "const", "type", "struct",
+        "enum", "trait", "impl", "interface", "record", "pass"
+    };
+
     private static bool IsDeclarationType(string type)
     {
+        if (RootContainerTypes.Contains(type)) return false;
+
         return type.Contains("declaration") || type.Contains("definition") || type.Contains("statement") ||
                type.EndsWith("_specifier") || type.EndsWith("_clause") ||
                type.Contains("function") || type.Contains("method") || type.Contains("constructor") ||
@@ -205,7 +220,7 @@ public static class UniversalSemanticEngine
                type.Contains("class") || type.Contains("struct") || type.Contains("interface") ||
                type.Contains("trait") || type.Contains("enum") || type.Contains("union") ||
                type.Contains("record") || type.Contains("protocol") || type.Contains("extension") ||
-               type.Contains("module") || type.Contains("namespace") || type.Contains("package") ||
+               type == "mod_item" || type.Contains("namespace") || type.Contains("package") ||
                type.Contains("impl") || type.Contains("type_alias") || type.Contains("typedef") ||
                type.Contains("macro") || type.Contains("fn_") || type.Contains("func_") ||
                type.Contains("def_") || type.Contains("sub_") || type.Contains("let_") ||
@@ -230,6 +245,7 @@ public static class UniversalSemanticEngine
 
     private static bool IsScopeIntroducer(string type)
     {
+        if (RootContainerTypes.Contains(type)) return false;
         return type.Contains("function") || type.Contains("method") || type.Contains("class") ||
                type.Contains("struct") || type.Contains("interface") || type.Contains("trait") ||
                type.Contains("enum") || type.Contains("module") || type.Contains("namespace") ||
@@ -264,9 +280,10 @@ public static class UniversalSemanticEngine
 
     private static string ExtractDeclarationName(TreeSitterNode node, string type, string firstName)
     {
-        // Skip false positives: parenthesized types, punctuation-only tokens
+        // Skip false positives: parenthesized types, punctuation-only tokens, and language keywords
         if (firstName.StartsWith('(') || firstName.StartsWith('[') || firstName.StartsWith('{') ||
             firstName == "->" || firstName == "=>" || firstName == ":" ||
+            LanguageKeywords.Contains(firstName) ||
             firstName.All(c => !char.IsLetter(c)))
             firstName = "";
 
@@ -277,7 +294,7 @@ public static class UniversalSemanticEngine
             if ((ct == "identifier" || ct == "property_identifier" || ct == "name" ||
                  ct == "type_identifier") &&
                 !string.IsNullOrEmpty(ctText) && ctText.Length < 80 && !ctText.Contains('"') &&
-                !ctText.StartsWith('(') && ctText.Any(char.IsLetter))
+                !ctText.StartsWith('(') && !LanguageKeywords.Contains(ctText) && ctText.Any(char.IsLetter))
                 return ctText;
         }
         if (firstName.Length < 80 && !firstName.Contains('"') && !firstName.Contains("//") &&

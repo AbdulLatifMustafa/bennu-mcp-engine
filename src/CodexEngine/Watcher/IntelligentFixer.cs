@@ -9,6 +9,21 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace CodexEngine.Watcher;
 
+public sealed record FixProposalContext(
+    string FilePath,
+    string OriginalCode,
+    string ProposedCode,
+    string Tendency,
+    string Language,
+    double DevConfidence,
+    double EditCost,
+    bool BuildPassed
+)
+{
+    // Lowercase alias preserved for dynamic callers
+    public string proposedCode => ProposedCode;
+}
+
 public record FixProposal(
     string Diff,
     string Rationale,
@@ -112,17 +127,16 @@ public class IntelligentFixer
             * Build verification: {(buildPassed ? "Passed" : "Warning")}
             """;
 
-        var mcpContext = new
-        {
+        var mcpContext = new FixProposalContext(
             filePath,
-            originalCode = code,
-            proposedCode = candidateCode,
+            code,
+            candidateCode,
             tendency,
-            language = lang,
-            devConfidence = devCompatibility,
-            editCost = astEditCost,
+            lang,
+            devCompatibility,
+            astEditCost,
             buildPassed
-        };
+        );
 
         return new FixProposal(diff, rationale, astEditCost, devCompatibility, buildPassed, mcpContext);
     }
@@ -171,12 +185,45 @@ public class IntelligentFixer
         return code;
     }
 
+    private static readonly Regex PythonConcatDoublePattern = new(
+        @"(?<![frbFRB\w])(?<part>""[^""\r\n]*""|\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(?:\s*\+\s*(?<part>""[^""\r\n]*""|\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*))+",
+        RegexOptions.Compiled);
+
     private static string TryPythonFStringConversion(string code)
     {
-        return Regex.Replace(code, @"""\s*\+\s*(\w+)\s*\+\s*""", (m) =>
+        return PythonConcatDoublePattern.Replace(code, static m =>
         {
-            var varName = m.Groups[1].Value;
-            return $"f\"{m.Value.Replace("+" + varName + "+", "{ " + varName + " }").Trim('"').TrimStart('f')}\"";
+            var captures = m.Groups["part"].Captures;
+            bool hasLiteral = false;
+            bool hasExpr = false;
+
+            for (int i = 0; i < captures.Count; i++)
+            {
+                string part = captures[i].Value;
+                if (part.StartsWith('"') && part.EndsWith('"') && part.Length >= 2)
+                    hasLiteral = true;
+                else
+                    hasExpr = true;
+            }
+
+            if (!hasLiteral || !hasExpr) return m.Value;
+
+            var sb = new System.Text.StringBuilder("f\"");
+            for (int i = 0; i < captures.Count; i++)
+            {
+                string part = captures[i].Value;
+                if (part.StartsWith('"') && part.EndsWith('"') && part.Length >= 2)
+                {
+                    string inner = part[1..^1].Replace("{", "{{").Replace("}", "}}");
+                    sb.Append(inner);
+                }
+                else
+                {
+                    sb.Append('{').Append(part).Append('}');
+                }
+            }
+            sb.Append('"');
+            return sb.ToString();
         });
     }
 
@@ -205,14 +252,30 @@ public class IntelligentFixer
 
         try
         {
-            var ast = TreeSitterNative.ParseManaged(lang, code);
-            return ast.Type != "ERROR" && !ast.Type.Contains("error");
+            var ast = TreeSitterNative.Parse(lang, code);
+            return !ContainsSyntaxError(ast);
         }
         catch (Exception ex)
         {
             Core.EngineLogStream.Log($"[IntelligentFixer] Tree-sitter syntax validation failed for {lang}: {ex.Message}");
-            return true; // fallback: assume valid
+            return false;
         }
+    }
+
+    private static bool ContainsSyntaxError(Parser.TreeSitterNode node)
+    {
+        if (node.Type.Equals("ERROR", StringComparison.OrdinalIgnoreCase) ||
+            node.Type.Equals("MISSING", StringComparison.OrdinalIgnoreCase) ||
+            node.Type.Contains("error", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        foreach (var child in node.Children)
+        {
+            if (ContainsSyntaxError(child)) return true;
+        }
+        return false;
     }
 
     public string DescribeCapabilities() => $"""

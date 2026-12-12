@@ -147,7 +147,26 @@ public class TreeSitterGrammarRegistry
     public GrammarInfo? ResolveByLanguageId(string languageId)
     {
         if (string.IsNullOrWhiteSpace(languageId)) return null;
-        return _grammarsById.TryGetValue(languageId, out var info) ? info : null;
+        if (_grammarsById.TryGetValue(languageId, out var info)) return info;
+
+        string canonical = languageId.Trim().ToLowerInvariant() switch
+        {
+            "shell" or "sh" or "zsh" => "bash",
+            "cs" or "c#" => "csharp",
+            "py" => "python",
+            "ts" => "typescript",
+            "js" => "javascript",
+            "rs" => "rust",
+            "c++" => "cpp",
+            "rb" => "ruby",
+            "kt" => "kotlin",
+            "ps1" => "powershell",
+            _ => string.Empty
+        };
+
+        return !string.IsNullOrEmpty(canonical) && _grammarsById.TryGetValue(canonical, out info)
+            ? info
+            : null;
     }
 
     public IReadOnlyCollection<GrammarInfo> GetAllRegisteredGrammars()
@@ -269,12 +288,13 @@ public class TreeSitterGrammarRegistry
         if (langId.Equals("csharp", StringComparison.OrdinalIgnoreCase))
             return GrammarCapabilityStatus.COMPILER_GRADE_SEMANTIC_INTELLIGENCE;
 
-        // Python/TS/JS/Rust always use managed structural parsers
-        if (langId is "python" or "typescript" or "javascript" or "rust")
-            return GrammarCapabilityStatus.PARTIAL_SEMANTIC_INTELLIGENCE;
-
+        // Genuine native Tree-sitter AST succeeds whenever native library + grammar DLL parse with structural nodes
         if (native.IsFullSuccess)
             return GrammarCapabilityStatus.NATIVE_TREE_SITTER_AST;
+
+        // Without native Tree-sitter AST, Python/TS/JS/Rust use managed structural parsers
+        if (langId is "python" or "typescript" or "javascript" or "rust")
+            return GrammarCapabilityStatus.PARTIAL_SEMANTIC_INTELLIGENCE;
 
         return router.GrammarTierClassification switch
         {

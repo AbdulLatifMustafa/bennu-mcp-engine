@@ -332,7 +332,7 @@ public partial class UnifiedIntelligencePipeline
             string    verdict          = reader.GetString(6);
             double    committeeScore   = reader.GetDouble(7);
             string    intent           = reader.GetString(8);
-            DateTime  analyzedAt       = DateTime.Parse(reader.GetString(9));
+            DateTime  analyzedAt       = DateTime.Parse(reader.GetString(9), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind);
 
             var secFindings = JsonSerializer.Deserialize<List<SecurityFindingDto>>(findingsJson) ?? new();
             var stylePatterns = JsonSerializer.Deserialize<List<string>>(patternsJson) ?? new();
@@ -344,8 +344,29 @@ public partial class UnifiedIntelligencePipeline
                 catch { /* skip deserialization errors for backward compat */ }
             }
 
-            // Reconstruct a minimal cached report — only the persisted fields are restored.
-            // Live objects (EpisodicMemory, Blackboard, etc.) are null for cached results.
+            // Reconstruct persisted fields including DataFlow, CommitteeDecision, and Intent
+            var dataFlowImpact = new CausalChain(
+                Array.Empty<string>(),
+                Array.Empty<int>(),
+                Array.Empty<string>(),
+                riskScore);
+
+            CommitteeDecisionResult? committeeDecision = !string.IsNullOrWhiteSpace(verdict)
+                ? new CommitteeDecisionResult(
+                    verdict.Equals("APPROVED", StringComparison.OrdinalIgnoreCase),
+                    committeeScore,
+                    Array.Empty<AgentVote>(),
+                    $"Cached Committee Verdict: {verdict} (Score: {committeeScore:P0})")
+                : null;
+
+            IntentRecognitionResult? intentResult = Enum.TryParse<DeveloperIntentCategory>(intent, ignoreCase: true, out var parsedIntent)
+                ? new IntentRecognitionResult(
+                    parsedIntent,
+                    0.75,
+                    Array.Empty<string>(),
+                    $"Cached Intent: {parsedIntent}")
+                : null;
+
             return new UnifiedIntelligenceReport(
                 FilePath:             filePath,
                 Scope:                scope,
@@ -354,7 +375,7 @@ public partial class UnifiedIntelligencePipeline
                     .Select(f => new SecurityFinding(f.RuleId, f.Description, f.LineNumber, f.Severity))
                     .ToList(),
                 SemanticEnrichment:   semanticEnrichment,
-                DataFlowImpact:       null,
+                DataFlowImpact:       dataFlowImpact,
                 CausalReasoning:      null,
                 Anomalies:            Array.Empty<AnomalyResult>(),
                 ConstraintCheck:      null,
@@ -364,9 +385,9 @@ public partial class UnifiedIntelligencePipeline
                 WorkingMemorySnapshot: Array.Empty<WorkingContextItem>(),
                 TemporalMemory:       null,
                 MetaAdaptation:       null,
-                CommitteeDecision:    null,
+                CommitteeDecision:    committeeDecision,
                 TaskPlan:             null,
-                Intent:               null,
+                Intent:               intentResult,
                 CognitiveVerdict:     null,
                 CognitiveReasoning:   null,
                 PredictiveCoding:     null,
@@ -389,19 +410,10 @@ public partial class UnifiedIntelligencePipeline
     /// </summary>
     private sealed record SecurityFindingDto(string RuleId, string Description, int LineNumber, string Severity);
 
-    /// <summary>Returns cache version derived from the engine's build timestamp.</summary>
-    private static int GetCacheVersion()
-    {
-        try
-        {
-            var buildDate = File.GetLastWriteTime(AppContext.BaseDirectory);
-            return (int)(buildDate.Ticks / TimeSpan.TicksPerDay);
-        }
-        catch
-        {
-            return 3; // fallback
-        }
-    }
+    internal const int CurrentAnalysisVersion = 3;
+
+    /// <summary>Returns canonical schema/pipeline cache version shared across reads and writes.</summary>
+    internal static int GetCacheVersion() => CurrentAnalysisVersion;
 
     private static UnifiedIntelligenceReport EmptyReport(string filePath, string scope)
     {

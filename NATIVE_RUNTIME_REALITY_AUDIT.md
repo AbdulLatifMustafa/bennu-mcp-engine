@@ -1,5 +1,5 @@
 # Native Runtime Reality Audit — Bennu v1.0
-**Generated**: 2026-08-16 17:19:07 UTC
+**Generated**: 2026-12-12 19:06:38 UTC
 
 ## Summary
 | Classification Tier | Count |

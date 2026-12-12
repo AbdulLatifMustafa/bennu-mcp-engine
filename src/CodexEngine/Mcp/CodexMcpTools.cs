@@ -255,6 +255,27 @@ public class CodexMcpTools
         return result;
     }
 
+    private string EnsureWithinProjectRoot(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            throw new ArgumentException("File path must not be empty.", nameof(filePath));
+
+        string projectRoot = Path.GetFullPath(_config.ProjectPath ?? Directory.GetCurrentDirectory())
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullPath = Path.IsPathRooted(filePath)
+            ? Path.GetFullPath(filePath)
+            : Path.GetFullPath(Path.Combine(projectRoot, filePath));
+        string rootWithSep = projectRoot + Path.DirectorySeparatorChar;
+
+        if (!fullPath.Equals(projectRoot, StringComparison.OrdinalIgnoreCase) &&
+            !fullPath.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Path traversal detected: '{filePath}' resolves outside the project root '{projectRoot}'.");
+        }
+
+        return fullPath;
+    }
+
     [McpServerTool(Name = "analyze_file_deep")]
     [Description("Executes Unified Intelligence Pipeline over a file, evaluating AST, DataFlow, Anomalies, Constraints, Bayesian belief heuristics, and Intent.")]
     public UnifiedIntelligenceReport AnalyzeFileDeep(
@@ -264,30 +285,23 @@ public class CodexMcpTools
     {
         EngineLogStream.Log($"[AI Deep Analysis] AI triggering 12-Layer Intelligence Pipeline (Level: '{detailLevel}') for '{Path.GetFileName(filePath)}'");
         string scope = CodexConfig.ResolveDeveloperScope(_config.ProjectPath ?? Directory.GetCurrentDirectory(), _config);
+        string fullPath = EnsureWithinProjectRoot(filePath);
 
-        // Validate path: block path traversal attempts
-        string fullPath = Path.GetFullPath(filePath);
-        string projectRoot = Path.GetFullPath(_config.ProjectPath ?? Directory.GetCurrentDirectory());
-        if (!fullPath.StartsWith(projectRoot, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException($"Path traversal detected: '{filePath}' resolves outside the project root '{projectRoot}'.");
-        }
-
-        string content = codeContent ?? (File.Exists(filePath) ? File.ReadAllText(filePath) : string.Empty);
-        if (string.IsNullOrEmpty(content) && !File.Exists(filePath))
+        string content = codeContent ?? (File.Exists(fullPath) ? File.ReadAllText(fullPath) : string.Empty);
+        if (string.IsNullOrEmpty(content) && !File.Exists(fullPath))
         {
             throw new ArgumentException($"File not found: '{filePath}' does not exist and no codeContent was provided.");
         }
 
         if (_pipeline != null)
         {
-            var report = _pipeline.ProcessFile(filePath, content, scope);
+            var report = _pipeline.ProcessFile(fullPath, content, scope);
 
             // Layer 14: Record runtime observation for reality correlation
             if (_cognitiveCore != null)
             {
                 _cognitiveCore.ObservationStore.Record(new CodexEngine.Parser.RuntimeObservation(
-                    filePath: filePath,
+                    filePath: fullPath,
                     calleeName: "ProcessFile",
                     wasInvoked: true,
                     returnedSuccess: report != null,
@@ -299,18 +313,18 @@ public class CodexMcpTools
                     foreach (var pattern in report.DetectedStylePatterns)
                     {
                         _cognitiveCore.ObservationStore.Record(new CodexEngine.Parser.RuntimeObservation(
-                            filePath: filePath,
+                            filePath: fullPath,
                             calleeName: pattern,
                             wasInvoked: true,
                             returnedSuccess: true,
                             observationSource: "MCP_TOOL"));
                     }
 
-                    // Trigger correlation with the live verdict from the singleton
-                    var verdicts = _cognitiveCore.KnowledgeGraph.GetAllVerdicts();
+                    // Correlate only verdicts associated with the analyzed file
+                    var verdicts = _cognitiveCore.KnowledgeGraph.GetVerdictsForFile(fullPath);
                     foreach (var verdict in verdicts)
                     {
-                        _cognitiveCore.CorrelateWithRuntime(filePath, verdict);
+                        _cognitiveCore.CorrelateWithRuntime(fullPath, verdict);
                     }
                 }
             }
@@ -356,7 +370,7 @@ public class CodexMcpTools
         }
 
         return new UnifiedIntelligenceReport(
-            filePath, scope,
+            fullPath, scope,
             Array.Empty<string>(), Array.Empty<SecurityFinding>(), null,
             null, null, Array.Empty<AnomalyResult>(), null, null,
             Array.Empty<BayesianBeliefResult>(), null, Array.Empty<WorkingContextItem>(),
@@ -449,7 +463,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "run_deep_semantic_audit")]
-    [Description("Runs multi-language adversarial deep semantic reality audit verifying AST node depth, semantic enrichment, and confidence calibration.")]
+    [Description("Runs the multi-language deep semantic reality audit verifying reference, type, call, DFG, and taint engines.")]
     public IReadOnlyList<DeepSemanticRealityAuditor.LanguageDeepAuditResult> RunDeepSemanticAudit()
     {
         EngineLogStream.Log("[MCP TOOL CALL] Running Deep Semantic Reality Audit...");
@@ -457,7 +471,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "run_backend_reality_audit")]
-    [Description("Runs semantic backend qualification matrix verifying Roslyn C#, Python, TypeScript, and Rust backends.")]
+    [Description("Runs the backend semantic reality audit returning capability proofs across compiler and lexical backends.")]
     public IReadOnlyList<LanguageBackendAuditProof> RunBackendRealityAudit()
     {
         EngineLogStream.Log("[MCP TOOL CALL] Running Backend Semantic Reality Audit...");
@@ -465,7 +479,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "run_language_reality_audit")]
-    [Description("Audits Tree-sitter and polyglot grammar capabilities and runtime metrics across all supported languages.")]
+    [Description("Runs the universal language reality audit inspecting parser, CFG, and analyzer metrics per language.")]
     public IReadOnlyList<AuditLanguageResult> RunLanguageRealityAudit()
     {
         EngineLogStream.Log("[MCP TOOL CALL] Running Language Reality Audit...");
@@ -473,7 +487,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "verify_mcp_result")]
-    [Description("Verifies output contract and schema validity of MCP execution results.")]
+    [Description("Verifies an MCP tool execution output against its schema and postcondition contract.")]
     public string VerifyMcpResult(
         [Description("Tool name target")] string toolName,
         [Description("Raw execution output payload")] string rawOutput,
@@ -493,9 +507,9 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "analyze_multi_file_semantics")]
-    [Description("Performs cross-file semantic analysis, resolving references and symbol dependencies across multiple files.")]
+    [Description("Analyzes cross-file imports, references, and symbol dependencies across multiple source files.")]
     public MultiFileSemanticEngine.MultiFileAnalysisResult AnalyzeMultiFileSemantics(
-        [Description("Language ID (e.g. csharp, python, typescript, rust)")] string languageId,
+        [Description("Language ID")] string languageId,
         [Description("List of file paths")] List<string> filePaths,
         [Description("List of corresponding code content strings")] List<string> fileContents)
     {
@@ -509,7 +523,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "trace_cross_language_boundary")]
-    [Description("Traces cross-language boundary linkages (e.g. TypeScript frontend to C# backend APIs).")]
+    [Description("Traces cross-language call and contract linkages between serialized frontend and backend semantic models.")]
     public IReadOnlyList<CrossLanguageLink> TraceCrossLanguageBoundary(
         [Description("JSON serialized UniversalSemanticModel for frontend")] string frontendModelJson,
         [Description("JSON serialized UniversalSemanticModel for backend")] string backendModelJson)
@@ -532,7 +546,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "verify_code_mcp_connection")]
-    [Description("Verifies code-to-MCP call chains and end-to-end execution evidence graphs.")]
+    [Description("Verifies static code-to-runtime MCP execution chains across serialized evidence graphs.")]
     public string VerifyCodeMcpConnection(
         [Description("JSON serialized EvidenceGraph for code")] string codeGraphJson,
         [Description("JSON serialized EvidenceGraph for execution")] string executionGraphJson,
@@ -558,7 +572,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "run_treesitter_library_reality_audit")]
-    [Description("Performs native Tree-sitter runtime and library installation reality audit.")]
+    [Description("Audits registered Tree-sitter grammars against loaded native libraries and AST parsing capability on disk.")]
     public TreeSitterLibraryRealityAuditor.TreeSitterLibraryAuditReport RunTreeSitterLibraryRealityAudit()
     {
         EngineLogStream.Log("[MCP TOOL CALL] Auditing Tree-sitter library installations...");
@@ -566,7 +580,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "correlate_runtime_execution")]
-    [Description("Correlates static analysis claims with observed runtime MCP tool executions.")]
+    [Description("Correlates static code analysis connections against observed runtime MCP executions.")]
     public string CorrelateRuntimeExecution(
         [Description("Whether static connection was found")] bool hasStaticConnection,
         [Description("Whether runtime execution was observed")] bool hasRuntimeExecution,
@@ -585,16 +599,17 @@ public class CodexMcpTools
     [McpServerTool(Name = "apply_fix")]
     [Description("Proposes or applies an intelligent AST-aware fix using IntelligentFixer (defaults to dry-run preview). Supports C#, JS/TS, Python, Swift.")]
     public string ApplyFix(
-        [Description("Absolute file path to modify")] string filePath,
+        [Description("Absolute or project-relative file path to modify")] string filePath,
         [Description("Tendency (prefers_record_types, convert_var_to_let, convert_to_const, prefers_fstrings, prefers_guard_let)")] string tendency,
         [Description("Developer scope for tendency lookup")] string devScope = "default",
         [Description("Whether to write modifications to disk (defaults to false for safe dry-run preview)")] bool writeToDisk = false)
     {
-        if (!File.Exists(filePath))
+        string fullPath = EnsureWithinProjectRoot(filePath);
+        if (!File.Exists(fullPath))
             throw new ArgumentException($"File not found: {filePath}");
 
-        string content = File.ReadAllText(filePath);
-        var proposal = _intelligentFixer.ProposeFix(filePath, content, tendency, devScope);
+        string content = File.ReadAllText(fullPath);
+        var proposal = _intelligentFixer.ProposeFix(fullPath, content, tendency, devScope);
 
         if (!proposal.BuildPassed)
         {
@@ -603,7 +618,10 @@ public class CodexMcpTools
 
         if (writeToDisk)
         {
-            File.WriteAllText(filePath, ((dynamic)proposal.McpContext).proposedCode);
+            string updated = proposal.McpContext is FixProposalContext ctx
+                ? ctx.ProposedCode
+                : ((dynamic)proposal.McpContext).proposedCode;
+            File.WriteAllText(fullPath, updated);
             return $"✅ Fix applied to disk.\n{proposal.Rationale}\n\nDiff:\n{proposal.Diff}";
         }
 
@@ -663,7 +681,7 @@ public class CodexMcpTools
     }
 
     [McpServerTool(Name = "reindex_symbols")]
-    [Description("Clears and rescans workspace files to rebuild the project symbol index with monorepo safety limits (max 50,000 files).")]
+    [Description("Clears and rescans workspace files to rebuild the project symbol index.")]
     public string ReindexSymbols(
         [Description("Optional project directory path (defaults to current directory)")] string? projectPath = null)
     {
@@ -676,20 +694,23 @@ public class CodexMcpTools
 
         if (Directory.Exists(targetPath))
         {
-            var filter = new IgnoreFilter(targetPath);
             var validExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".cs", ".py", ".ts", ".js", ".rs", ".go", ".java", ".cpp", ".h", ".c" };
             List<string> allFiles = new();
             try
             {
                 allFiles = Directory.EnumerateFiles(targetPath, "*.*", SearchOption.AllDirectories)
-                    .Where(f => !filter.ShouldIgnore(f) && validExts.Contains(Path.GetExtension(f)))
-                    .Take(50_000)
+                    .Where(f =>
+                    {
+                        string norm = f.Replace('/', '\\').ToLowerInvariant();
+                        return !norm.Contains("\\bin\\") && !norm.Contains("\\obj\\") && !norm.Contains("\\.git\\") && !norm.Contains("\\node_modules\\") && validExts.Contains(Path.GetExtension(f));
+                    })
                     .ToList();
             }
             catch { }
 
             var deadline = DateTime.UtcNow.AddMilliseconds(2000);
             var remainingFiles = new List<string>();
+            var syncPolyglot = new TreeSitterPolyglotAnalyzer();
 
             foreach (var file in allFiles)
             {
@@ -701,12 +722,11 @@ public class CodexMcpTools
                 try
                 {
                     string content = File.ReadAllText(file);
-                    string ext = Path.GetExtension(file).TrimStart('.');
-                    var polyglot = new TreeSitterPolyglotAnalyzer();
-                    var res = polyglot.Analyze(content, ext);
+                    string langId = TreeSitterPolyglotAnalyzer.DetectLanguage(file);
+                    var res = syncPolyglot.Analyze(file, content);
                     if (res.SemanticEnrichment != null)
                     {
-                        ProjectSymbolIndex.Ingest(res.SemanticEnrichment, file, ext);
+                        ProjectSymbolIndex.Ingest(res.SemanticEnrichment, file, langId);
                     }
                     scannedFiles++;
                 }
@@ -718,17 +738,17 @@ public class CodexMcpTools
             {
                 System.Threading.Tasks.Task.Run(() =>
                 {
+                    var bgPolyglot = new TreeSitterPolyglotAnalyzer();
                     foreach (var file in remainingFiles)
                     {
                         try
                         {
                             string content = File.ReadAllText(file);
-                            string ext = Path.GetExtension(file).TrimStart('.');
-                            var polyglot = new TreeSitterPolyglotAnalyzer();
-                            var res = polyglot.Analyze(content, ext);
+                            string langId = TreeSitterPolyglotAnalyzer.DetectLanguage(file);
+                            var res = bgPolyglot.Analyze(file, content);
                             if (res.SemanticEnrichment != null)
                             {
-                                ProjectSymbolIndex.Ingest(res.SemanticEnrichment, file, ext);
+                                ProjectSymbolIndex.Ingest(res.SemanticEnrichment, file, langId);
                             }
                         }
                         catch { }
@@ -738,41 +758,7 @@ public class CodexMcpTools
             }
         }
 
-        return $"✅ Project symbol index refreshed. Scanned {scannedFiles} file(s) synchronously (Max capacity: 50,000 files/symbols). Total symbols: {ProjectSymbolIndex.Count}.";
-    }
-
-    [McpServerTool(Name = "setup_ide_configuration")]
-    [Description("Automatically detects and injects Bennu MCP server configuration into installed IDEs (Google Antigravity, Claude Desktop, Cursor, VS Code, Windsurf, Roo Code, Cline, Zed, Continue.dev, JetBrains).")]
-    public IReadOnlyList<IdeConfigurator.SetupResult> SetupIdeConfiguration(
-        [Description("Target IDE: 'all', 'antigravity', 'claude', 'cursor', 'vscode', 'windsurf', 'roo', 'cline', 'zed', 'continue', 'jetbrains' (default 'all')")] string targetIde = "all",
-        [Description("Optional custom workspace path to bind")] string? workspacePath = null)
-    {
-        EngineLogStream.Log($"[MCP TOOL CALL] Setting up IDE configuration for '{targetIde}'...");
-        string currentExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Bennu.exe");
-        string ws = workspacePath ?? _config.ProjectPath ?? Directory.GetCurrentDirectory();
-
-        if (string.Equals(targetIde, "antigravity", StringComparison.OrdinalIgnoreCase) || string.Equals(targetIde, "agy", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupAntigravity(currentExe, ws) };
-        if (string.Equals(targetIde, "claude", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupClaudeDesktop(currentExe, ws) };
-        if (string.Equals(targetIde, "cursor", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupCursor(currentExe, ws) };
-        if (string.Equals(targetIde, "vscode", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupVsCode(currentExe, ws) };
-        if (string.Equals(targetIde, "windsurf", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupWindsurf(currentExe, ws) };
-        if (string.Equals(targetIde, "roo", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupRooCode(currentExe, ws) };
-        if (string.Equals(targetIde, "cline", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupCline(currentExe, ws) };
-        if (string.Equals(targetIde, "zed", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupZed(currentExe, ws) };
-        if (string.Equals(targetIde, "continue", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupContinue(currentExe, ws) };
-        if (string.Equals(targetIde, "jetbrains", StringComparison.OrdinalIgnoreCase))
-            return new[] { IdeConfigurator.SetupJetBrains(currentExe, ws) };
-
-        return IdeConfigurator.SetupAll(currentExe, ws);
+        return $"✅ Project symbol index refreshed. Scanned {scannedFiles} file(s) synchronously. Total symbols: {ProjectSymbolIndex.Count}.";
     }
 
     [McpServerTool(Name = "vacuum_database")]
@@ -808,16 +794,17 @@ public class CodexMcpTools
     [McpServerTool(Name = "summarize")]
     [Description("Returns a concise 5-10 line summary of the analysis for a file, saving AI context window space.")]
     public string Summarize(
-        [Description("Absolute file path to summarize")] string filePath)
+        [Description("Absolute or project-relative file path to summarize")] string filePath)
     {
-        if (!File.Exists(filePath))
+        string fullPath = EnsureWithinProjectRoot(filePath);
+        if (!File.Exists(fullPath))
             throw new ArgumentException($"File not found: {filePath}");
 
-        string content = File.ReadAllText(filePath);
+        string content = File.ReadAllText(fullPath);
         if (_pipeline == null)
             return "Pipeline not available for summarization.";
 
-        var report = _pipeline.ProcessFile(filePath, content, "local");
+        var report = _pipeline.ProcessFile(fullPath, content, "local");
         if (report == null) return "Analysis returned no result.";
 
         var lines = new List<string>

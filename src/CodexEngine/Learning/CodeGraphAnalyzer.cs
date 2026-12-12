@@ -101,14 +101,38 @@ public class CodeGraphAnalyzer
     {
         if (string.IsNullOrWhiteSpace(sourceNode) || string.IsNullOrWhiteSpace(targetNode)) return;
 
-        // Eviction check: if graph capacity exceeded, prune older nodes
+        // Eviction check: if graph capacity exceeded, prune older nodes and reverse incident edges
         if (_adjacencyList.Count >= MaxGraphNodes)
         {
             var keysToRemove = _adjacencyList.Keys.Take(50).ToList();
             foreach (var key in keysToRemove)
             {
-                _adjacencyList.TryRemove(key, out _);
+                if (_adjacencyList.TryRemove(key, out var removedNeighbors))
+                {
+                    string[] neighborsSnapshot;
+                    lock (removedNeighbors)
+                    {
+                        neighborsSnapshot = removedNeighbors.ToArray();
+                    }
+
+                    foreach (var neighbor in neighborsSnapshot)
+                    {
+                        if (_adjacencyList.TryGetValue(neighbor, out var revSet))
+                        {
+                            lock (revSet)
+                            {
+                                revSet.Remove(key);
+                            }
+                        }
+                    }
+                }
             }
+        }
+
+        if (string.Equals(sourceNode, targetNode, StringComparison.OrdinalIgnoreCase))
+        {
+            _adjacencyList.GetOrAdd(sourceNode, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            return;
         }
 
         var set = _adjacencyList.GetOrAdd(sourceNode, _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase));
@@ -125,64 +149,89 @@ public class CodeGraphAnalyzer
     }
 
     /// <summary>
-    /// Computes Graph Convolutional Network (GCN) layer updates and returns node importance scores.
-    /// Formula: H^(l+1) = sigma(D^(-0.5) * A * D^(-0.5) * H^(l))
+    /// Computes 2-layer symmetric normalized Graph Convolutional Network (GCN) propagation
+    /// H^(l+1) = ReLU(D_tilde^(-0.5) * (A + I) * D_tilde^(-0.5) * H^(l)) over a thread-safe graph snapshot.
     /// </summary>
     public CodeGraphResult AnalyzeGraph()
     {
-        var nodeIds = _adjacencyList.Keys.ToList();
-        if (nodeIds.Count == 0)
+        var snapshot = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kvp in _adjacencyList)
+        {
+            lock (kvp.Value)
+            {
+                snapshot[kvp.Key] = kvp.Value
+                    .Where(n => !string.Equals(n, kvp.Key, StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+            }
+        }
+
+        if (snapshot.Count == 0)
         {
             return new CodeGraphResult(Array.Empty<CodeGraphNode>(), new Dictionary<string, double>(), 0.0);
         }
 
+        var nodeIds = snapshot.Keys.ToList();
         int n = nodeIds.Count;
-        var nodeMap = nodeIds.Select((id, idx) => (id, idx)).ToDictionary(x => x.id, x => x.idx);
+        var nodeMap = new Dictionary<string, int>(n, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < n; i++) nodeMap[nodeIds[i]] = i;
 
-        // Initial node features H^(0) (degree-based initial state)
+        // Build adjacency index lists & self-loop augmented degrees (d_tilde_i = deg(i) + 1)
+        var neighborIndices = new int[n][];
+        double[] dTilde = new double[n];
+        double totalDirectedEdges = 0.0;
+
+        for (int i = 0; i < n; i++)
+        {
+            var validIndices = new List<int>();
+            foreach (string neighbor in snapshot[nodeIds[i]])
+            {
+                if (nodeMap.TryGetValue(neighbor, out int j) && j != i)
+                {
+                    validIndices.Add(j);
+                }
+            }
+            neighborIndices[i] = validIndices.ToArray();
+            dTilde[i] = validIndices.Count + 1.0;
+            totalDirectedEdges += validIndices.Count;
+        }
+
+        // Initial node features H^(0) from augmented degree centrality
         double[] hCurrent = new double[n];
         for (int i = 0; i < n; i++)
         {
-            hCurrent[i] = Math.Max(1.0, _adjacencyList[nodeIds[i]].Count);
+            hCurrent[i] = Math.Max(1.0, neighborIndices[i].Length);
         }
 
-        // GCN Convolutional Layer Update
+        // 2-layer symmetric normalized GCN message passing with ReLU activation
         double[] hNext = new double[n];
-        for (int i = 0; i < n; i++)
+        for (int layer = 0; layer < 2; layer++)
         {
-            string nodeId = nodeIds[i];
-            var neighbors = _adjacencyList[nodeId];
-            double degreeI = Math.Max(1.0, neighbors.Count);
-
-            double agg = hCurrent[i] / degreeI; // Self-loop normalization
-            foreach (var neighbor in neighbors)
+            for (int i = 0; i < n; i++)
             {
-                if (nodeMap.TryGetValue(neighbor, out int j))
+                double agg = hCurrent[i] / dTilde[i]; // Self-loop term (1 / sqrt(d_i * d_i))
+                foreach (int j in neighborIndices[i])
                 {
-                    double degreeJ = Math.Max(1.0, _adjacencyList[neighbor].Count);
-                    double normWeight = 1.0 / Math.Sqrt(degreeI * degreeJ);
+                    double normWeight = 1.0 / Math.Sqrt(dTilde[i] * dTilde[j]);
                     agg += normWeight * hCurrent[j];
                 }
+                hNext[i] = Math.Max(0.0, agg);
             }
-
-            // Nonlinear Activation Function (ReLU)
-            hNext[i] = Math.Max(0.0, agg);
+            Array.Copy(hNext, hCurrent, n);
         }
 
-        double maxScore = Math.Max(1e-6, hNext.Max());
-        var importanceScores = new Dictionary<string, double>();
-        var nodes = new List<CodeGraphNode>();
+        double maxScore = Math.Max(1e-6, hCurrent.Max());
+        var importanceScores = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var nodes = new List<CodeGraphNode>(n);
 
         for (int i = 0; i < n; i++)
         {
             string id = nodeIds[i];
-            double normScore = Math.Clamp(hNext[i] / maxScore, 0.1, 1.0);
+            double normScore = Math.Clamp(hCurrent[i] / maxScore, 0.1, 1.0);
             importanceScores[id] = normScore;
-
-            nodes.Add(new CodeGraphNode(id, "SymbolNode", id, _adjacencyList[id].ToList()));
+            nodes.Add(new CodeGraphNode(id, "SymbolNode", id, snapshot[id]));
         }
 
-        double edgeCount = _adjacencyList.Values.Sum(set => set.Count) / 2.0;
+        double edgeCount = totalDirectedEdges / 2.0;
         double maxEdges = Math.Max(1.0, (n * (n - 1)) / 2.0);
         double graphDensity = Math.Clamp(edgeCount / maxEdges, 0.0, 1.0);
 

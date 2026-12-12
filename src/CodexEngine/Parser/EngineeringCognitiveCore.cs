@@ -240,7 +240,7 @@ public class EngineeringCognitiveCore
     private void WalkAndEmit(TreeSitterNode node, string filePath, string languageId, string fileHash)
     {
         var span = new SourceSpan(node.StartLine, node.StartColumn, node.EndLine, node.EndColumn);
-        string prov = "Tree-sitter Polyglot AST";
+        string prov = "AST Observer";
 
         var provSpan = new ProvenanceSpan(node.StartLine, node.StartColumn, node.EndLine, node.EndColumn);
         var engineTrace = new List<string> { "TreeSitterPolyglotAnalyzer", "EngineeringCognitiveCore" };

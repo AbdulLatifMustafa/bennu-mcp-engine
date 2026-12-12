@@ -1,12 +1,12 @@
 # Universal Language Reality Audit Report
-Generated: 2026-08-16 17:19:02 UTC
+Generated: 2026-12-12 19:06:48 UTC
 
 ## Summary
 | Metric | Count |
 | :--- | :--- |
 | Total Registered Languages | 53 |
 | COMPILER_GRADE_SEMANTIC_INTELLIGENCE | 1 |
-| PARTIAL_SEMANTIC_INTELLIGENCE | 4 |
+| PARTIAL_SEMANTIC_INTELLIGENCE | 0 |
 | PARSER_ONLY_MANAGED_FALLBACK | 0 |
 | REGISTRY_ONLY | 0 |
 | UNSUPPORTED | 0 |
@@ -27,7 +27,7 @@ Generated: 2026-08-16 17:19:02 UTC
 | `fortran` | `fortran` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `erlang` | `erlang` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `r` | `r` | **NATIVE_TREE_SITTER_AST** | `True` |
-| `typescript` | `typescript` | **PARTIAL_SEMANTIC_INTELLIGENCE** | `True` |
+| `typescript` | `typescript` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `fsharp` | `fsharp` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `objc` | `objc` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `csharp` | `c_sharp` | **COMPILER_GRADE_SEMANTIC_INTELLIGENCE** | `True` |
@@ -45,7 +45,7 @@ Generated: 2026-08-16 17:19:02 UTC
 | `yaml` | `yaml` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `vim` | `vim` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `ruby` | `ruby` | **NATIVE_TREE_SITTER_AST** | `True` |
-| `javascript` | `javascript` | **PARTIAL_SEMANTIC_INTELLIGENCE** | `True` |
+| `javascript` | `javascript` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `protobuf` | `proto` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `groovy` | `groovy` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `verilog` | `verilog` | **NATIVE_TREE_SITTER_AST** | `True` |
@@ -54,7 +54,7 @@ Generated: 2026-08-16 17:19:02 UTC
 | `glsl` | `glsl` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `lisp` | `commonlisp` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `julia` | `julia` | **NATIVE_TREE_SITTER_AST** | `True` |
-| `rust` | `rust` | **PARTIAL_SEMANTIC_INTELLIGENCE** | `True` |
+| `rust` | `rust` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `toml` | `toml` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `php` | `php` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `dart` | `dart` | **NATIVE_TREE_SITTER_AST** | `True` |
@@ -63,7 +63,7 @@ Generated: 2026-08-16 17:19:02 UTC
 | `lua` | `lua` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `scala` | `scala` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `pascal` | `pascal` | **NATIVE_TREE_SITTER_AST** | `True` |
-| `python` | `python` | **PARTIAL_SEMANTIC_INTELLIGENCE** | `True` |
+| `python` | `python` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `kotlin` | `kotlin` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `cpp` | `cpp` | **NATIVE_TREE_SITTER_AST** | `True` |
 | `haskell` | `haskell` | **NATIVE_TREE_SITTER_AST** | `True` |

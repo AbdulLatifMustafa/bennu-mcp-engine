@@ -1,5 +1,5 @@
 # Universal AST Normalization Report
-**Generated**: 2026-08-16 17:19:07 UTC
+**Generated**: 2026-12-12 19:06:38 UTC
 
 This report verifies the structural mapping of native Tree-sitter AST nodes to CodexEngine's grammar-independent `UniversalNodeKind` schema.
 

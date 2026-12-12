@@ -99,6 +99,23 @@ public class EngineeringKnowledgeGraph
         }
     }
 
+    public IReadOnlyCollection<EngineeringVerdict> GetVerdictsForFile(string filePath)
+    {
+        lock (_syncRoot)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !_fileToVerdict.TryGetValue(filePath, out var verdictIds))
+                return Array.Empty<EngineeringVerdict>();
+
+            var result = new List<EngineeringVerdict>(verdictIds.Count);
+            foreach (var id in verdictIds)
+            {
+                if (_verdicts.TryGetValue(id, out var v))
+                    result.Add(v);
+            }
+            return result;
+        }
+    }
+
     public void InvalidateFile(string filePath)
     {
         lock (_syncRoot)

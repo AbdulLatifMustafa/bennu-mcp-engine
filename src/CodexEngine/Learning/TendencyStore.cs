@@ -23,7 +23,7 @@ public class TendencyStore
     private readonly Database? _database;
     private readonly AdaptiveErrorBudget? _errorBudget;
     private readonly Mcp.ServerContext? _serverContext;
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, (BetaTendency Tendency, DateTime LastSeen)>> _store = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, (BetaTendency Tendency, DateTime LastSeen)>> _store = new(StringComparer.OrdinalIgnoreCase);
 
     // ── Global Prior Configuration ─────────────────────────────────────────────────
     // kappa = number of pseudo-observations contributed by the global community prior.
@@ -62,7 +62,7 @@ public class TendencyStore
                 double beta = reader.GetDouble(3);
                 DateTime lastSeen = DateTime.TryParse(reader.GetString(4), out var dt) ? dt : DateTime.UtcNow;
 
-                var scopeDict = _store.GetOrAdd(scope, _ => new ConcurrentDictionary<string, (BetaTendency, DateTime)>());
+                var scopeDict = _store.GetOrAdd(scope, _ => new ConcurrentDictionary<string, (BetaTendency, DateTime)>(StringComparer.OrdinalIgnoreCase));
                 scopeDict[dimension] = (new BetaTendency(alpha, beta), lastSeen);
             }
         }
@@ -81,7 +81,7 @@ public class TendencyStore
     {
         if (string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(dimension)) return;
 
-        var scopeDict = _store.GetOrAdd(scope, _ => new ConcurrentDictionary<string, (BetaTendency, DateTime)>());
+        var scopeDict = _store.GetOrAdd(scope, _ => new ConcurrentDictionary<string, (BetaTendency, DateTime)>(StringComparer.OrdinalIgnoreCase));
         var now = DateTime.UtcNow;
 
         var entry = scopeDict.AddOrUpdate(

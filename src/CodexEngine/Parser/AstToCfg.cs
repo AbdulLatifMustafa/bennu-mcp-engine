@@ -99,27 +99,50 @@ public static class AstToCfg
         }
     }
 
+    private static readonly HashSet<string> ExactBranchTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "if_statement", "if_expression", "if_clause", "elif_clause", "else_if_clause", "elseif_statement", "else_clause",
+        "switch_statement", "switch_expression", "switch_section", "case_statement", "case_clause",
+        "match_expression", "match_arm", "match_statement",
+        "conditional_expression", "ternary_expression",
+        "IfStatement", "SwitchStatement", "SwitchExpression", "ConditionalExpression", "IfExpression"
+    };
+
+    private static readonly HashSet<string> ExactLoopTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "for_statement", "for_in_statement", "for_of_statement", "foreach_statement", "for_each_statement",
+        "enhanced_for_statement", "for_range_statement", "while_statement", "while_expression",
+        "do_statement", "do_while_statement", "loop_expression", "repeat_statement", "until_statement",
+        "ForStatement", "ForEachStatement", "WhileStatement", "DoStatement", "LoopStatement"
+    };
+
+    private static readonly HashSet<string> ExactCallTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "call_expression", "call", "function_call", "method_invocation", "invocation_expression",
+        "macro_invocation", "send_expression", "apply_expression", "Call", "InvocationExpression"
+    };
+
     private static bool IsBranchType(string type)
     {
-        return type.Contains("if") || type.Contains("switch") || type.Contains("case") ||
-               type.Contains("conditional") || type.Contains("ternary") ||
-               type == "if_statement" || type == "switch_statement" || type == "case_statement" ||
-               type == "if_expression" || type == "match_expression" || type == "match_arm";
+        return ExactBranchTypes.Contains(type) ||
+               type.EndsWith("_if_statement", StringComparison.OrdinalIgnoreCase) ||
+               type.EndsWith("_switch_statement", StringComparison.OrdinalIgnoreCase) ||
+               type.Equals("Branch", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsLoopType(string type)
     {
-        return type.Contains("while") || type.Contains("for") || type.Contains("each") ||
-               type.Contains("loop") || type.Contains("until") ||
-               type == "while_statement" || type == "for_statement" || type == "for_in_statement" ||
-               type == "do_statement" || type == "repeat_statement";
+        return ExactLoopTypes.Contains(type) ||
+               type.EndsWith("_for_statement", StringComparison.OrdinalIgnoreCase) ||
+               type.EndsWith("_while_statement", StringComparison.OrdinalIgnoreCase) ||
+               type.Equals("Loop", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsCallType(string type)
     {
-        return type.Contains("call") || type.Contains("invocation") || type.Contains("apply") ||
-               type.Contains("send") || type.Contains("dispatch") ||
-               type == "function_call" || type == "method_invocation";
+        return ExactCallTypes.Contains(type) ||
+               type.EndsWith("_call", StringComparison.OrdinalIgnoreCase) ||
+               type.EndsWith("_invocation", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ExtractCallee(TreeSitterNode node)

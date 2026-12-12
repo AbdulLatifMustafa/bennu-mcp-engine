@@ -16,7 +16,7 @@ public class MarkovBehavior
     private readonly WriteBatcher _writeBatcher;
     private readonly Database? _database;
     private readonly AdaptiveErrorBudget? _errorBudget;
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, int>> _transitions = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, int>> _transitions = new(StringComparer.OrdinalIgnoreCase);
 
     public MarkovBehavior(WriteBatcher writeBatcher, Database? database = null, AdaptiveErrorBudget? errorBudget = null)
     {
@@ -43,7 +43,7 @@ public class MarkovBehavior
                 string toFile = reader.GetString(1);
                 int count = reader.GetInt32(2);
 
-                var targets = _transitions.GetOrAdd(fromFile, _ => new ConcurrentDictionary<string, int>());
+                var targets = _transitions.GetOrAdd(fromFile, _ => new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase));
                 targets[toFile] = count;
             }
         }
@@ -63,7 +63,7 @@ public class MarkovBehavior
             return;
         }
 
-        var targets = _transitions.GetOrAdd(fromFile, _ => new ConcurrentDictionary<string, int>());
+        var targets = _transitions.GetOrAdd(fromFile, _ => new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase));
         targets.AddOrUpdate(toFile, 1, (_, count) => count + 1);
 
         _writeBatcher.Enqueue(new RecordTransitionOp(fromFile, toFile));
