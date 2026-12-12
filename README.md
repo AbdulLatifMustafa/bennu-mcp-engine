@@ -6,11 +6,13 @@ High-Performance Polyglot Code Analysis and Cognitive Reasoning Server for Enter
 
 ## Table of Contents
 - [Overview](#overview)
+- [Recent Updates (Release Notes)](#recent-updates-release-notes)
 - [System Architecture](#system-architecture)
 - [Key Enterprise Capabilities](#key-enterprise-capabilities)
   - [Token Optimization](#1-token-optimization-detaillevel)
   - [Monorepo Scalability & Memory Safeguards](#2-monorepo-scalability--memory-safeguards)
   - [Universal IDE Auto-Configuration](#3-universal-ide-auto-configuration)
+  - [Adaptive MCP Transport & Tool Surface](#4-adaptive-mcp-transport--tool-surface)
 - [Quick Start & IDE Integration](#quick-start--ide-integration)
 - [Build & Verification](#build--verification)
 - [Arabic Overview (نظرة عامة باللغة العربية)](#نظرة-عامة-باللغة-العربية)
@@ -24,6 +26,24 @@ High-Performance Polyglot Code Analysis and Cognitive Reasoning Server for Enter
 Bennu is a self-contained, enterprise-grade Model Context Protocol (MCP) server engineered in C# (.NET 8). Designed to interface directly with leading AI coding assistants and IDEs (including Google Antigravity, Cursor, Claude Desktop, Visual Studio Code, Windsurf, JetBrains, and Zed), Bennu replaces unstructured, token-heavy codebase reads with deterministic AST analysis, data-flow taint tracking, and cognitive reasoning.
 
 By executing static analysis, reality correlation, and statistical learning locally, Bennu offloads complex reasoning from Large Language Models (LLMs), drastically reducing API token costs while eliminating hallucinations related to code structure and call bindings.
+
+---
+
+## Recent Updates (Release Notes)
+
+> **v1.1 Core Reliability, Algorithmic & MCP Protocol Upgrade** — Comprehensive mathematical, semantic, concurrency, and protocol hardening verified across **346 / 346** automated tests and live `--stdio` sessions.
+
+- **Deterministic Hashing & Statistical Learning (`CodexEngine.Core`, `CodexEngine.Learning`)**:
+  - Added [`DeterministicHash`](src/CodexEngine/Core/DeterministicHash.cs) (64-bit/32-bit FNV-1a + SplitMix64 avalanche) replacing process-randomized `GetHashCode()` and overflow-prone `Math.Abs(int.MinValue)` indexing across embeddings, clustering, vector hashing, and Hopfield/MCTS seeding.
+  - Upgraded `AnomalyDetector` with thread-safe Welford online updates and Bayesian prior shrinkage (`MinPosteriorStd = 0.02`) to eliminate false positives on clean code, alongside true interpolated Kneser-Ney continuation probabilities tracked via distinct predecessors (`_predecessors`).
+  - Corrected `BayesianBeliefRevisionEngine` mismatch likelihood handling, isolated `CausalInferenceEngine` confounder marginals per effect domain (`_effectConfounderCounts`), switched `ThompsonSamplingLearner` to lock-free `Random.Shared` with finite/NaN guards, completed `Attention(Q, K, V) = softmax(Q·K^T / sqrt(d_k)) · V` output projection with sinusoidal positional encoding in `SelfAttentionEngine`, removed the synthetic `96.5%` compression floor in `HyperDimensionalCognitiveCompressor` in favor of co-occurrence graph entropy, upgraded `LocalVectorSemanticCache` to 64-dim signed unigram+bigram hashing, and hardened `CodeGraphAnalyzer` with thread-safe snapshots and 2-layer symmetric normalized GCN propagation.
+- **AST, CFG, Semantic Scoping & LSP Stability (`CodexEngine.Parser`, `CodexEngine.Watcher`)**:
+  - Replaced substring matching in `AstToCfg` with exact branch/loop/call node sets and fixed `UniversalSemanticEngine` scope stack push/pop symmetry (`pushedScope` + root container exclusion).
+  - Increased native Tree-sitter AST walk depth (`maxDepth: 16`), added canonical language aliases (`shell` → `bash`, etc.) while keeping all 53 registered grammars, fixed `PythonAstParser` (`==`) false assignments and `ExpertLanguageAdapters` multi-line `/* ... */` comment state, fixed `IntelligentFixer` Python f-string conversion (`FixProposalContext`) and strict AST validation, and upgraded `PolyglotLspAnalyzer` with async `CancellationToken` framing reads, stderr draining, JSON-RPC request ID matching, and `textDocument/didChange` updates.
+- **Pipeline Caching, Concurrency & MCP Security (`CodexEngine.Persistence`, `CodexEngine.Sentinel`, `CodexEngine.Mcp`)**:
+  - Aligned SQLite analysis cache read/write versioning (`CurrentAnalysisVersion = 3`) in `UnifiedIntelligencePipeline` / `PipelineLayers` and restored `DataFlowImpact`, `CommitteeDecision`, and `Intent` on cache hits with UTC `RoundtripKind` timestamps.
+  - Made `WriteBatcher` concurrent-flush safe (`SingleReader = false` + `SemaphoreSlim`), fixed `DebuggingSentinel` `RepeatedReopen` 180s window lookup and pruning, restricted `IgnoreFilter` default directory matching to project-relative segments, and handled `AbandonedMutexException` in `EngineLogStream`.
+  - Exposed all **34** MCP tools (`33` in `CodexMcpTools` + `1` in `CodexMcpSampling`) with complete parameter descriptions, enforced sibling-prefix-safe `EnsureWithinProjectRoot` path-traversal guards across `AnalyzeFileDeep`, `ApplyFix`, and `Summarize`, fixed `ReindexSymbols` argument ordering, implemented client-adaptive `NDJSON` / `Content-Length` stdio framing in `McpStdioHeaderTransport`, wired missing DI singletons in `Program.cs`, and fixed relative project paths in `doc/CodexEngine.sln`.
 
 ---
 
@@ -69,6 +89,10 @@ Bennu provides structured responses tailored to client model capacity via the `d
 ### 3. Universal IDE Auto-Configuration
 Single-command injection of MCP server parameters into existing workspace configurations across all major editors on the market.
 
+### 4. Adaptive MCP Transport & Tool Surface
+- **Dual-Mode Stdio Framing**: `McpStdioHeaderTransport` dynamically mirrors each client's incoming JSON-RPC framing — emitting clean newline-delimited JSON (`NDJSON`) for standard MCP clients and `Content-Length` headers for LSP-framed clients.
+- **34 Registered MCP Tools + 9 Resources + 3 Prompts**: Exposes polyglot analysis, symbol indexing, diff impact, AST-aware dry-run fixes, statistical memory, and runtime reality audits with strict project-root path-traversal protection (`EnsureWithinProjectRoot`).
+
 ---
 
 ## Quick Start & IDE Integration
@@ -101,14 +125,15 @@ Configure all installed IDE environments simultaneously:
 
 ### Commands
 ```powershell
-# Build solution
+# Build core MCP server & GUI host
 dotnet build src/CodexEngine/CodexEngine.csproj -c Release
 
-# Execute comprehensive test suite (330 tests)
-dotnet test tests/CodexEngine.Tests/CodexEngine.Tests.csproj -c Debug
+# Execute comprehensive test suite when the local tests/ workspace is present (346 tests)
+dotnet test doc/CodexEngine.sln -c Debug
 
-# Generate production distribution
+# Generate production distribution (or run .\publish.ps1 to bundle all 54 native Tree-sitter DLLs under lib/)
 dotnet publish src/CodexEngine/CodexEngine.csproj -c Release -o publish_out
+Copy-Item -Path .\lib -Destination .\publish_out\lib -Recurse -Force
 ```
 
 ---
