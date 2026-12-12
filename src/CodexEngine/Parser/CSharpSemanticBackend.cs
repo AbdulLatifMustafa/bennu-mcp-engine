@@ -30,12 +30,19 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
             if (File.Exists(p))
                 return MetadataReference.CreateFromFile(p);
         }
-        string objLocation = typeof(object).Assembly.Location;
-        if (!string.IsNullOrEmpty(objLocation) && File.Exists(objLocation))
-            return MetadataReference.CreateFromFile(objLocation);
+        // Fallback for single-file deployment: probe Trusted Platform Assemblies without triggering IL3000
+        var tpa = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+        if (!string.IsNullOrEmpty(tpa))
+        {
+            foreach (string path in tpa.Split(Path.PathSeparator))
+            {
+                if (Path.GetFileName(path).Equals("System.Private.CoreLib.dll", StringComparison.OrdinalIgnoreCase) && File.Exists(path))
+                    return MetadataReference.CreateFromFile(path);
+            }
+        }
 
         // Last resort: use CoreRun reference name
-        return MetadataReference.CreateFromFile((typeof(object).Assembly.GetName().Name ?? "System.Private.CoreLib") + ".dll");
+        return MetadataReference.CreateFromFile(Path.Combine(baseDir, "System.Private.CoreLib.dll"));
     }
 
     private (SyntaxTree Tree, Compilation Compilation, SemanticModel Model) GetRoslynContext(string codeContent, string filePath)
@@ -135,6 +142,114 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
             "Roslyn Compilation Engine",
             FilePath: filePath
         );
+    }
+
+    /// <summary>
+    /// Builds a unified SemanticEnrichment graph (declarations, references, call edges, scopes) from Roslyn AST + SemanticModel.
+    /// </summary>
+    public SemanticEnrichment BuildSemanticEnrichment(string filePath, string codeContent)
+    {
+        if (string.IsNullOrWhiteSpace(codeContent))
+        {
+            return new SemanticEnrichment(
+                Array.Empty<SemanticDeclaration>(),
+                Array.Empty<SemanticReference>(),
+                Array.Empty<SemanticCallEdge>(),
+                Array.Empty<SemanticScope>(),
+                0, 0, 0.0);
+        }
+
+        var (tree, _, model) = GetRoslynContext(codeContent, filePath);
+        var root = tree.GetRoot();
+
+        var decls = new List<SemanticDeclaration>();
+        var refs = new List<SemanticReference>();
+        var calls = new List<SemanticCallEdge>();
+        var scopes = new List<SemanticScope>();
+        var declaredNames = new HashSet<string>(StringComparer.Ordinal);
+        int maxDepth = 0;
+
+        foreach (var node in root.DescendantNodes())
+        {
+            int depth = node.Ancestors().Count(a => a is NamespaceDeclarationSyntax or FileScopedNamespaceDeclarationSyntax or TypeDeclarationSyntax or MethodDeclarationSyntax or BlockSyntax);
+            if (depth > maxDepth) maxDepth = depth;
+
+            if (node is TypeDeclarationSyntax or MethodDeclarationSyntax or PropertyDeclarationSyntax or ConstructorDeclarationSyntax or ParameterSyntax)
+            {
+                ISymbol? sym = model.GetDeclaredSymbol(node);
+                if (sym != null && !string.IsNullOrWhiteSpace(sym.Name))
+                {
+                    var ls = tree.GetLineSpan(node.Span);
+                    string kind = sym.Kind switch
+                    {
+                        Microsoft.CodeAnalysis.SymbolKind.NamedType => ((INamedTypeSymbol)sym).TypeKind.ToString().ToLowerInvariant(),
+                        Microsoft.CodeAnalysis.SymbolKind.Method => "method",
+                        Microsoft.CodeAnalysis.SymbolKind.Property => "property",
+                        Microsoft.CodeAnalysis.SymbolKind.Parameter => "parameter",
+                        _ => "symbol"
+                    };
+                    string scopeName = sym.ContainingType?.Name ?? sym.ContainingNamespace?.Name ?? "global";
+                    string? typeAnn = sym switch
+                    {
+                        IMethodSymbol m => m.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        IPropertySymbol p => p.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        IParameterSymbol pr => pr.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                        _ => null
+                    };
+                    decls.Add(new SemanticDeclaration(
+                        sym.Name,
+                        kind,
+                        ls.StartLinePosition.Line + 1,
+                        ls.StartLinePosition.Character,
+                        ls.EndLinePosition.Line + 1,
+                        ls.EndLinePosition.Character,
+                        scopeName,
+                        typeAnn));
+                    declaredNames.Add(sym.Name);
+
+                    if (node is TypeDeclarationSyntax or MethodDeclarationSyntax)
+                    {
+                        scopes.Add(new SemanticScope(sym.Name, kind, Math.Max(1, depth), node.DescendantNodes().OfType<ParameterSyntax>().Count()));
+                    }
+                }
+            }
+            else if (node is IdentifierNameSyntax idNode)
+            {
+                var info = model.GetSymbolInfo(idNode);
+                var sym = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
+                if (sym != null)
+                {
+                    var ls = tree.GetLineSpan(idNode.Span);
+                    refs.Add(new SemanticReference(
+                        idNode.Identifier.ValueText,
+                        ls.StartLinePosition.Line + 1,
+                        ls.StartLinePosition.Character,
+                        declaredNames.Contains(sym.Name) ? sym.Name : sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
+                }
+            }
+            else if (node is InvocationExpressionSyntax inv)
+            {
+                var ls = tree.GetLineSpan(inv.Span);
+                string caller = inv.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText ?? "global";
+                string callee = inv.Expression switch
+                {
+                    MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText,
+                    IdentifierNameSyntax id => id.Identifier.ValueText,
+                    _ => inv.Expression.ToString()
+                };
+                calls.Add(new SemanticCallEdge(caller, callee, ls.StartLinePosition.Line + 1));
+            }
+        }
+
+        double confidence = decls.Count > 0 ? 0.98 : 0.70;
+        return new SemanticEnrichment(
+            decls.AsReadOnly(),
+            refs.AsReadOnly(),
+            calls.AsReadOnly(),
+            scopes.AsReadOnly(),
+            decls.Count,
+            maxDepth,
+            confidence);
     }
 
     public SemanticResult<IReadOnlyList<UniversalScope>> ResolveScopes(string filePath, string codeContent)

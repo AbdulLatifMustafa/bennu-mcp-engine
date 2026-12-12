@@ -67,7 +67,16 @@ public class CSharpLanguageAdapter : ILanguageAdapter
     public PolyglotResult Analyze(string filePath, string codeContent)
     {
         var roslynRes = _roslynAnalyzer.AnalyzeCode(codeContent);
-        return new PolyglotResult("csharp", roslynRes.StylePatterns, roslynRes.SecurityFindings, null, "REAL_COMPILER_ANALYSIS");
+        SemanticEnrichment? semantic = null;
+        try
+        {
+            semantic = _backend.BuildSemanticEnrichment(filePath, codeContent);
+        }
+        catch (Exception ex)
+        {
+            Core.EngineLogStream.Log($"[Semantic] C# Roslyn enrichment failed for {Path.GetFileName(filePath)}: {ex.Message}");
+        }
+        return new PolyglotResult("csharp", roslynRes.StylePatterns, roslynRes.SecurityFindings, null, "REAL_COMPILER_ANALYSIS", semantic);
     }
 
     public IReadOnlyList<UniversalSymbol> ExtractSymbols(string filePath, string codeContent) => _backend.ExtractSymbols(filePath, codeContent).Value;

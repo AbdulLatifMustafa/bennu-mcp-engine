@@ -131,20 +131,26 @@ public class CodexMcpTools
 
         var tendency = _tendencyStore.GetRawTendency(targetScope, dimension);
 
-        if (tendency == null || tendency.Confidence < 20.0)
+        if (tendency == null)
         {
-            return $"No high-confidence memory found for '{dimension}' (Confidence < 20 is filtered as noise).";
+            return $"No memory recorded yet for '{dimension}' under scope '{targetScope}'.";
         }
 
-        return $"Dimension '{dimension}' in scope '{targetScope}': Probability = {tendency.Probability:F2}, Confidence = {tendency.Confidence:F1}";
+        if (tendency.Confidence < 20.0)
+        {
+            return $"Tentative memory for '{dimension}' under scope '{targetScope}': Probability = {tendency.Probability:F2}, Confidence = {tendency.Confidence:F1} (below Confidence >= 20 auto-apply threshold; use 'remember' with explicitDirective=true to confirm as an active rule).";
+        }
+
+        return $"Active rule '{dimension}' in scope '{targetScope}': Probability = {tendency.Probability:F2}, Confidence = {tendency.Confidence:F1}";
     }
 
     [McpServerTool(Name = "remember")]
-    [Description("Records a developer preference or decision observation into statistical memory.")]
+    [Description("Records a developer preference or explicit directive into Bayesian statistical memory.")]
     public string Remember(
-        [Description("Dimension name to remember (e.g. style_tabs_vs_spaces)")] string dimension,
+        [Description("Dimension name to remember (e.g. prefers_parameterized_sql, style_tabs_vs_spaces)")] string dimension,
         [Description("Whether the choice was accepted (true) or rejected (false)")] bool accepted = true,
-        [Description("Developer scope identifier")] string? scope = null)
+        [Description("Developer scope identifier")] string? scope = null,
+        [Description("True when the user/AI explicitly states a rule (immediately confirms Confidence >= 20); false for single passive observation")] bool explicitDirective = true)
     {
         string targetScope = scope ?? CodexConfig.ResolveDeveloperScope(_config.ProjectPath ?? Directory.GetCurrentDirectory(), _config);
 
@@ -156,21 +162,28 @@ public class CodexMcpTools
         var tendencyBefore = _tendencyStore.GetRawTendency(targetScope, dimension);
         double oldConfidence = tendencyBefore?.Confidence ?? 2.0;
 
-        _tendencyStore.Observe(targetScope, dimension, accepted);
+        if (explicitDirective)
+            _tendencyStore.ObserveExplicitDirective(targetScope, dimension, accepted);
+        else
+            _tendencyStore.Observe(targetScope, dimension, accepted);
 
         var tendencyAfter = _tendencyStore.GetRawTendency(targetScope, dimension);
         double newConfidence = tendencyAfter?.Confidence ?? 2.0;
+        double newProb = tendencyAfter?.Probability ?? (accepted ? 1.0 : 0.0);
 
         bool passedThreshold = oldConfidence < 20.0 && newConfidence >= 20.0;
         int obsCount = (int)Math.Max(1.0, newConfidence - 2.0);
 
-        if (obsCount == 1 || obsCount % 10 == 0 || passedThreshold)
+        if (obsCount == 1 || obsCount % 10 == 0 || passedThreshold || explicitDirective)
         {
-            string thresholdBonus = passedThreshold ? " -> THRESHOLD PASSED (Pattern Confirmed! 🎯)" : "";
-            EngineLogStream.Log($"[MCP AI TOOL Remember] AI Invoked 'remember' (Recording Preference: '{dimension}' => {(accepted ? "ACCEPTED" : "REJECTED")} | Total Obs: {obsCount}{thresholdBonus})");
+            string thresholdBonus = passedThreshold ? " -> THRESHOLD PASSED (Pattern Confirmed!)" : "";
+            EngineLogStream.Log($"[MCP AI TOOL Remember] AI Invoked 'remember' (Recording Preference: '{dimension}' => {(accepted ? "ACCEPTED" : "REJECTED")} | Conf: {newConfidence:F1}{thresholdBonus})");
         }
 
-        return $"Recorded observation for '{dimension}' under scope '{targetScope}'.";
+        string status = newConfidence >= 20.0
+            ? "CONFIRMED as active developer rule"
+            : "stored as tentative observation (< 20 confidence threshold)";
+        return $"Recorded '{dimension}' ({(accepted ? "accepted" : "rejected")}) under scope '{targetScope}' — Probability={newProb:F2}, Confidence={newConfidence:F1} ({status}).";
     }
 
     [McpServerTool(Name = "predict_next_file")]
@@ -236,11 +249,8 @@ public class CodexMcpTools
             {
                 string code = candidateCodes[i];
                 string id = $"Candidate_{i + 1}";
-                string desc = code.Contains("record ") ? "Record type declaration" : "Standard class declaration";
-                var features = new List<string>();
-                if (code.Contains("record ")) features.Add("prefers_record_types");
-                if (code.Contains("async ") || code.Contains("await ")) features.Add("prefers_async_await");
-
+                var features = ExtractCandidateFeatures(filePath, code);
+                string desc = DescribeCandidate(filePath, code, features);
                 hypotheses.Add((id, desc, code, features));
             }
         }
@@ -253,6 +263,36 @@ public class CodexMcpTools
         var result = engine.ReasonOverHypotheses(filePath, hypotheses, devProfile);
         EngineLogStream.Log($"[AI Solution Recommended] Selected: {result.SelectedHypothesisId} | Confidence: {result.BestProbability:P0} | Uncertainty Entropy: {result.EntropyUncertainty:F3}");
         return result;
+    }
+
+    private static List<string> ExtractCandidateFeatures(string filePath, string code)
+    {
+        var features = new List<string>();
+        if (code.Contains("record ")) features.Add("prefers_record_types");
+        if (code.Contains("async ") || code.Contains("await ")) features.Add("prefers_async_await");
+        if (code.Contains("f\"") || code.Contains("f'")) features.Add("prefers_fstrings");
+        if (code.Contains("const ")) features.Add("convert_to_const");
+        if (code.Contains("guard let")) features.Add("prefers_guard_let");
+        if (code.Contains("def ") && code.Contains(": ") && code.Contains("->")) features.Add("type_hints");
+        if ((code.Contains("execute(") || code.Contains("SqlParameter")) &&
+            (code.Contains(", (") || code.Contains("?") || code.Contains("%s,") || code.Contains("Parameters.Add")))
+            features.Add("prefers_parameterized_sql");
+        string candLang = MultiAgentCommitteeReasoner.DetectLanguage(code, filePath);
+        var secAnalyzer = ExpertSecurityAnalyzerRegistry.Resolve(candLang, filePath);
+        bool cleanSec = secAnalyzer == null || secAnalyzer.Analyze(filePath, code).Count == 0;
+        if (cleanSec && !System.Text.RegularExpressions.Regex.IsMatch(code, @"(?i)(select\s+.+\s+from).+['""]\s*\+"))
+            features.Add("sanitized_input");
+        return features.Distinct().ToList();
+    }
+
+    private static string DescribeCandidate(string filePath, string code, IReadOnlyList<string> features)
+    {
+        string lang = MultiAgentCommitteeReasoner.DetectLanguage(code, filePath);
+        if (code.Contains("record ")) return $"Record type declaration ({lang})";
+        if (features.Contains("prefers_parameterized_sql")) return $"Parameterized SQL implementation ({lang})";
+        if (features.Contains("prefers_fstrings")) return $"F-string formatted implementation ({lang})";
+        if (features.Contains("prefers_async_await")) return $"Async implementation ({lang})";
+        return $"Candidate implementation ({lang})";
     }
 
     private string EnsureWithinProjectRoot(string filePath)
@@ -329,44 +369,7 @@ public class CodexMcpTools
                 }
             }
 
-            if (report != null && string.Equals(detailLevel, "compact", StringComparison.OrdinalIgnoreCase))
-            {
-                return new UnifiedIntelligenceReport(
-                    FilePath: report.FilePath,
-                    Scope: report.Scope,
-                    DetectedStylePatterns: report.DetectedStylePatterns,
-                    SecurityFindings: report.SecurityFindings.Take(3).ToList(),
-                    SemanticEnrichment: report.SemanticEnrichment != null ? new SemanticEnrichment(
-                        Declarations: Array.Empty<SemanticDeclaration>(),
-                        References: Array.Empty<SemanticReference>(),
-                        CallEdges: Array.Empty<SemanticCallEdge>(),
-                        Scopes: Array.Empty<SemanticScope>(),
-                        TotalNamedSymbols: report.SemanticEnrichment.TotalNamedSymbols,
-                        MaxScopeDepth: report.SemanticEnrichment.MaxScopeDepth,
-                        ConfidenceScore: report.SemanticEnrichment.ConfidenceScore
-                    ) : null,
-                    DataFlowImpact: report.DataFlowImpact,
-                    CausalReasoning: null,
-                    Anomalies: Array.Empty<AnomalyResult>(),
-                    ConstraintCheck: report.ConstraintCheck,
-                    AttentionContext: null,
-                    BayesianUpdates: Array.Empty<BayesianBeliefResult>(),
-                    ThompsonSampling: null,
-                    WorkingMemorySnapshot: Array.Empty<WorkingContextItem>(),
-                    TemporalMemory: null,
-                    MetaAdaptation: null,
-                    CommitteeDecision: report.CommitteeDecision,
-                    TaskPlan: null,
-                    Intent: report.Intent,
-                    CognitiveVerdict: null,
-                    CognitiveReasoning: null,
-                    PredictiveCoding: null,
-                    ContrastiveLoss: null,
-                    ProcessedAt: report.ProcessedAt
-                );
-            }
-
-            return report!;
+            return ProjectReportByDetailLevel(report!, detailLevel);
         }
 
         return new UnifiedIntelligenceReport(
@@ -378,6 +381,88 @@ public class CodexMcpTools
             null,
             null, null, null,
             DateTime.UtcNow);
+    }
+
+    private static UnifiedIntelligenceReport ProjectReportByDetailLevel(UnifiedIntelligenceReport report, string detailLevel)
+    {
+        if (report == null) throw new ArgumentNullException(nameof(report));
+
+        if (string.Equals(detailLevel, "compact", StringComparison.OrdinalIgnoreCase))
+        {
+            return new UnifiedIntelligenceReport(
+                FilePath: report.FilePath,
+                Scope: report.Scope,
+                DetectedStylePatterns: report.DetectedStylePatterns,
+                SecurityFindings: report.SecurityFindings.Take(3).ToList(),
+                SemanticEnrichment: report.SemanticEnrichment != null ? new SemanticEnrichment(
+                    Declarations: Array.Empty<SemanticDeclaration>(),
+                    References: Array.Empty<SemanticReference>(),
+                    CallEdges: Array.Empty<SemanticCallEdge>(),
+                    Scopes: Array.Empty<SemanticScope>(),
+                    TotalNamedSymbols: report.SemanticEnrichment.TotalNamedSymbols,
+                    MaxScopeDepth: report.SemanticEnrichment.MaxScopeDepth,
+                    ConfidenceScore: report.SemanticEnrichment.ConfidenceScore
+                ) : null,
+                DataFlowImpact: report.DataFlowImpact != null
+                    ? new CausalChain(Array.Empty<string>(), Array.Empty<int>(), report.DataFlowImpact.AffectedFunctions.Take(3).ToList(), report.DataFlowImpact.RiskScore)
+                    : null,
+                CausalReasoning: null,
+                Anomalies: Array.Empty<AnomalyResult>(),
+                ConstraintCheck: report.ConstraintCheck,
+                AttentionContext: null,
+                BayesianUpdates: Array.Empty<BayesianBeliefResult>(),
+                ThompsonSampling: null,
+                WorkingMemorySnapshot: Array.Empty<WorkingContextItem>(),
+                TemporalMemory: null,
+                MetaAdaptation: null,
+                CommitteeDecision: report.CommitteeDecision != null
+                    ? report.CommitteeDecision with { AgentVotes = Array.Empty<AgentVote>() }
+                    : null,
+                TaskPlan: null,
+                Intent: report.Intent != null
+                    ? report.Intent with { SupportingEvidence = Array.Empty<string>() }
+                    : null,
+                CognitiveVerdict: null,
+                CognitiveReasoning: null,
+                PredictiveCoding: null,
+                ContrastiveLoss: null,
+                ProcessedAt: report.ProcessedAt
+            );
+        }
+
+        if (string.Equals(detailLevel, "standard", StringComparison.OrdinalIgnoreCase))
+        {
+            return report with
+            {
+                SecurityFindings = report.SecurityFindings.Take(10).ToList(),
+                SemanticEnrichment = report.SemanticEnrichment != null ? new SemanticEnrichment(
+                    Declarations: report.SemanticEnrichment.Declarations.Take(15).ToList(),
+                    References: report.SemanticEnrichment.References.Take(15).ToList(),
+                    CallEdges: report.SemanticEnrichment.CallEdges.Take(15).ToList(),
+                    Scopes: report.SemanticEnrichment.Scopes.Take(10).ToList(),
+                    TotalNamedSymbols: report.SemanticEnrichment.TotalNamedSymbols,
+                    MaxScopeDepth: report.SemanticEnrichment.MaxScopeDepth,
+                    ConfidenceScore: report.SemanticEnrichment.ConfidenceScore
+                ) : null,
+                DataFlowImpact = report.DataFlowImpact != null
+                    ? new CausalChain(
+                        report.DataFlowImpact.AffectedVars.Take(15).ToList(),
+                        report.DataFlowImpact.AffectedLines.Take(15).ToList(),
+                        report.DataFlowImpact.AffectedFunctions.Take(10).ToList(),
+                        report.DataFlowImpact.RiskScore)
+                    : null,
+                Anomalies = report.Anomalies.Take(10).ToList(),
+                BayesianUpdates = report.BayesianUpdates.Take(10).ToList(),
+                WorkingMemorySnapshot = report.WorkingMemorySnapshot.Take(5).ToList(),
+                TemporalMemory = null,
+                MetaAdaptation = null,
+                CognitiveReasoning = null,
+                PredictiveCoding = null,
+                ContrastiveLoss = null
+            };
+        }
+
+        return report;
     }
 
     [McpServerTool(Name = "get_causal_effects")]
@@ -405,11 +490,12 @@ public class CodexMcpTools
     [Description("Runs Multi-Agent Committee weighted voting across Security, Performance, and Readability virtual expert agents over proposed code.")]
     public CommitteeDecisionResult CommitteeVote(
         [Description("Proposal identifier")] string proposalId,
-        [Description("Candidate code content to review")] string codeContent)
+        [Description("Candidate code content to review")] string codeContent,
+        [Description("Optional file path hint (e.g. auth_service.py) for accurate language detection and security rule dispatch")] string? filePath = null)
     {
         EngineLogStream.Log($"[AI Committee Audit] Multi-Agent Expert Committee reviewing proposal '{proposalId}'...");
         var committee = _committeeReasoner ?? new MultiAgentCommitteeReasoner();
-        var result = committee.EvaluateProposal(proposalId, codeContent);
+        var result = committee.EvaluateProposal(proposalId, codeContent, filePath);
         
         foreach (var vote in result.AgentVotes)
         {

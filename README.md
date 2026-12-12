@@ -54,10 +54,10 @@ Run the release packaging script to build a single-file binary and bundle the 54
 
 ```powershell
 # Default output: .\dist\bennu-win-x64
-.\publish.ps1
+powershell -ExecutionPolicy Bypass -File .\publish.ps1
 
 # Optional custom output path or self-contained runtime bundle
-.\publish.ps1 -TargetDeployDir "D:\Tools\Bennu" -SelfContained
+powershell -ExecutionPolicy Bypass -File .\publish.ps1 -TargetDeployDir "D:\Tools\Bennu" -SelfContained
 ```
 
 ### 3. Configure Your IDE (`1-Click Setup`)

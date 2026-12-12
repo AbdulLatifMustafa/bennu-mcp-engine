@@ -88,11 +88,14 @@ public class BetaTendency
     /// Design rationale: Bayesian updating increments Alpha on acceptance and Beta on
     /// rejection for fast, stable statistical inference.
     /// </summary>
-    public void Observe(bool accepted)
+    public void Observe(bool accepted) => Observe(accepted, 1.0);
+
+    public void Observe(bool accepted, double weight)
     {
+        double w = Math.Max(0.1, weight);
         if (accepted)
-            Alpha += 1.0;
+            Alpha += w;
         else
-            Beta  += 1.0;
+            Beta  += w;
     }
 }

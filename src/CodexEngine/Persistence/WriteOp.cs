@@ -92,7 +92,8 @@ public sealed record UpsertFileAnalysisCacheOp(
     string CommitteeVerdict,
     double CommitteeScore,
     string Intent,
-    DateTime AnalyzedAt
+    DateTime AnalyzedAt,
+    string? FullReportJson = null
 ) : WriteOp;
 
 // ─── Cognitive State Operations ──────────────────────────────────────────────

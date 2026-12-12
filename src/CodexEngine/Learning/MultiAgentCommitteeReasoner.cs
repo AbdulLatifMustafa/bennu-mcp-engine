@@ -43,7 +43,7 @@ public class MultiAgentCommitteeReasoner
     private readonly DataFlowAnalyzer _dataFlowAnalyzer;
     private readonly Dictionary<string, SecurityAnalyzer> _securityAnalyzers;
 
-    private static string DetectLanguage(string codeContent, string? hintId = null)
+    public static string DetectLanguage(string codeContent, string? hintId = null)
     {
         if (!string.IsNullOrWhiteSpace(hintId))
         {
@@ -149,6 +149,12 @@ public class MultiAgentCommitteeReasoner
     /// Uses language detection to apply the correct security analyzers for any programming language.
     /// </summary>
     public CommitteeDecisionResult EvaluateProposal(string proposalId, string codeContent)
+        => EvaluateProposal(proposalId, codeContent, null);
+
+    /// <summary>
+    /// Evaluates a candidate code proposal with an optional file path hint for accurate language resolution and actionable recommendations.
+    /// </summary>
+    public CommitteeDecisionResult EvaluateProposal(string proposalId, string codeContent, string? hintFilePath)
     {
         if (string.IsNullOrWhiteSpace(codeContent))
         {
@@ -157,12 +163,13 @@ public class MultiAgentCommitteeReasoner
 
         var votes = new List<AgentVote>();
 
-        // Detect language for multi-lingual analysis
-        string detectedLang = DetectLanguage(codeContent, proposalId);
+        // Detect language for multi-lingual analysis (prefer explicit file path extension when available)
+        string detectedLang = DetectLanguage(codeContent, string.IsNullOrWhiteSpace(hintFilePath) ? proposalId : hintFilePath);
         bool isCSharp = detectedLang.Equals("csharp", StringComparison.OrdinalIgnoreCase);
 
         // === 1. SecurityAgent (Weight = 0.35) ===
         var allFindings = new List<SecurityFinding>();
+        string analysisTarget = string.IsNullOrWhiteSpace(hintFilePath) ? proposalId : hintFilePath;
 
         if (isCSharp)
         {
@@ -173,23 +180,23 @@ public class MultiAgentCommitteeReasoner
             allFindings.AddRange(taintResult.SecurityFindings);
 
             var genericAnalyzer = new GenericExpertSecurityAnalyzer();
-            var genericFindings = genericAnalyzer.Analyze(proposalId, codeContent);
+            var genericFindings = genericAnalyzer.Analyze(analysisTarget, codeContent);
             allFindings.AddRange(genericFindings);
         }
         else
         {
-            // Non-C# code gets language-specific security analyzer
+            // Non-C# code gets Tree-sitter AST query analysis + language-expert + generic + dataflow taint analysis
+            var tsEngine = new TreeSitterEngine();
+            var tsResult = tsEngine.Analyze(detectedLang, codeContent, analysisTarget);
+            allFindings.AddRange(tsResult.SecurityFindings);
+
             if (_securityAnalyzers.TryGetValue(detectedLang, out var langAnalyzer))
             {
-                var findings = langAnalyzer.Analyze(proposalId, codeContent);
-                allFindings.AddRange(findings);
+                allFindings.AddRange(langAnalyzer.Analyze(analysisTarget, codeContent));
             }
-            // Also run generic security analyzer for any language
             var genericAnalyzer = new GenericExpertSecurityAnalyzer();
-            var genericFindings = genericAnalyzer.Analyze(proposalId, codeContent);
-            allFindings.AddRange(genericFindings);
+            allFindings.AddRange(genericAnalyzer.Analyze(analysisTarget, codeContent));
 
-            // DataFlow taint analysis (language-agnostic regex-based)
             var taintResult = _dataFlowAnalyzer.TrackTaint(codeContent, detectedLang);
             allFindings.AddRange(taintResult.SecurityFindings);
         }
@@ -198,6 +205,8 @@ public class MultiAgentCommitteeReasoner
         var dedupedFindings = allFindings
             .GroupBy(f => (RuleId: f.RuleId.ToUpperInvariant(), f.LineNumber))
             .Select(g => g.OrderByDescending(f => SeverityRank(f.Severity)).First())
+            .OrderByDescending(f => SeverityRank(f.Severity))
+            .ThenBy(f => f.LineNumber)
             .ToList();
 
         bool secApprove = dedupedFindings.Count == 0;
@@ -215,7 +224,8 @@ public class MultiAgentCommitteeReasoner
         double secScore = secApprove ? 1.0 : Math.Max(0.1, 1.0 - penalty);
         string secRationale = secApprove
             ? $"{detectedLang} security analysis verified 0 vulnerabilities"
-            : $"{dedupedFindings.Count} security findings detected in {detectedLang} code";
+            : $"{dedupedFindings.Count} security finding(s) in {detectedLang}: " +
+              string.Join("; ", dedupedFindings.Take(3).Select(f => $"[{f.Severity} @ L{f.LineNumber} {f.RuleId}] {f.Description}"));
 
         votes.Add(new AgentVote("SecurityAgent", "Cybersecurity & Taint Verification", 0.35, secApprove, secScore, secRationale));
 
@@ -311,12 +321,24 @@ public class MultiAgentCommitteeReasoner
 
         bool finalApproved = !hasSecurityVeto && (weightedScore >= 0.50);
 
+        var guidance = new List<string>();
+        foreach (var f in dedupedFindings.Take(3))
+            guidance.Add($"- Fix [L{f.LineNumber} {f.RuleId}]: {f.Description}");
+        if (!perfApprove)
+            guidance.Add($"- Optimize performance: {perfRationale}");
+        if (readScore < 0.60)
+            guidance.Add($"- Simplify structure: {readRationale}");
+
+        string guidanceBlock = guidance.Count > 0
+            ? $"\n* Next Actions:\n{string.Join("\n", guidance)}"
+            : "\n* Next Actions: Clean to proceed.";
+
         string summary = $"""
             Deep Multi-Agent Committee Consensus for '{proposalId}':
             * Detected Language: {detectedLang}
             * Weighted Approval Score: {weightedScore:P0}
             * Security Veto Triggered: {hasSecurityVeto}
-            * Final Committee Verdict: {(finalApproved ? "APPROVED" : "REJECTED")}
+            * Final Committee Verdict: {(finalApproved ? "APPROVED" : "REJECTED")}{guidanceBlock}
             """;
 
         return new CommitteeDecisionResult(finalApproved, weightedScore, votes, summary);

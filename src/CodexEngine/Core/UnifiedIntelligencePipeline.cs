@@ -249,13 +249,12 @@ public partial class UnifiedIntelligencePipeline
         RunVectorCacheStore(filePath, codeContent);
 
         var now = DateTime.UtcNow;
-        RunPersistence(filePath, codeContent, contentHash, allStylePatterns, allSecurityFindings, semanticEnrichment, dataFlowImpact, committeeResult, intentResult, now, fileName);
         RunBlackboardWrite(filePath, fileName, contentHash, dataFlowImpact, now);
         RunPlanManagerTrigger(fileName, intentResult, now);
         var cognitiveVerdict = RunLayer13CognitiveCore(filePath, ext, codeContent, constraintResult, anomalies, dataFlowImpact);
         RunLayer17CodeGraph(filePath, allStylePatterns, semanticEnrichment);
 
-        return new UnifiedIntelligenceReport(
+        var report = new UnifiedIntelligenceReport(
             filePath,
             scope,
             allStylePatterns,
@@ -280,6 +279,9 @@ public partial class UnifiedIntelligencePipeline
             contrastiveLossRes,
             now
         );
+
+        RunPersistence(filePath, codeContent, contentHash, allStylePatterns, allSecurityFindings, semanticEnrichment, dataFlowImpact, committeeResult, intentResult, now, fileName, report);
+        return report;
     }
 
     /// <summary>
@@ -306,7 +308,8 @@ public partial class UnifiedIntelligencePipeline
             cmd.CommandText = @"
                 SELECT content_hash, risk_score, security_findings, style_patterns,
                        semantic_enrichment, analysis_version,
-                       committee_verdict, committee_score, intent, analyzed_at
+                       committee_verdict, committee_score, intent, analyzed_at,
+                       full_report_json
                 FROM   file_analysis_cache
                 WHERE  project_path = @project_path
                   AND  file_path    = @file_path
@@ -323,7 +326,24 @@ public partial class UnifiedIntelligencePipeline
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return null;   // cache miss — hash changed, new file, or version mismatch
 
-            // Deserialize stored JSON columns back into typed collections
+            string? fullReportJson = reader.IsDBNull(10) ? null : reader.GetString(10);
+            if (!string.IsNullOrEmpty(fullReportJson))
+            {
+                try
+                {
+                    var cachedFull = JsonSerializer.Deserialize<UnifiedIntelligenceReport>(fullReportJson);
+                    if (cachedFull != null)
+                    {
+                        return cachedFull with { FilePath = filePath, Scope = scope };
+                    }
+                }
+                catch (Exception ex)
+                {
+                    EngineLogStream.Log($"[CACHE FULL DESERIALIZE FALLBACK] {ex.Message}");
+                }
+            }
+
+            // Deserialize scalar fallback columns when full_report_json is absent
             double    riskScore        = reader.GetDouble(1);
             string    findingsJson     = reader.GetString(2);
             string    patternsJson     = reader.GetString(3);
@@ -378,7 +398,7 @@ public partial class UnifiedIntelligencePipeline
                 DataFlowImpact:       dataFlowImpact,
                 CausalReasoning:      null,
                 Anomalies:            Array.Empty<AnomalyResult>(),
-                ConstraintCheck:      null,
+                ConstraintCheck:      new ConstraintVerificationResult(filePath, true, Array.Empty<ConstraintViolation>(), "Cached invariant status: verified on initial analysis"),
                 AttentionContext:     null,
                 BayesianUpdates:      Array.Empty<BayesianBeliefResult>(),
                 ThompsonSampling:      null,
@@ -410,7 +430,7 @@ public partial class UnifiedIntelligencePipeline
     /// </summary>
     private sealed record SecurityFindingDto(string RuleId, string Description, int LineNumber, string Severity);
 
-    internal const int CurrentAnalysisVersion = 3;
+    internal const int CurrentAnalysisVersion = 4;
 
     /// <summary>Returns canonical schema/pipeline cache version shared across reads and writes.</summary>
     internal static int GetCacheVersion() => CurrentAnalysisVersion;

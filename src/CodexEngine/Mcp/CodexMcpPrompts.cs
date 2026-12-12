@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using CodexEngine.Core;
 using CodexEngine.Learning;
+using CodexEngine.Parser;
 using CodexEngine.Session;
 using ModelContextProtocol.Server;
 
@@ -40,7 +41,14 @@ public class CodexMcpPrompts
         var temporalResult = _temporalMiner?.MinePatterns(minSupport: 1);
 
         return $"""
-            You are operating with local Codex Engine statistical memory & deep intelligence context:
+            You are operating with local Bennu (Codex Engine) cognitive memory and multi-language AST intelligence:
+
+            [Workspace Overview]
+            - Indexed Symbols: {ProjectSymbolIndex.Count}
+            - Project Path: {snapshot.ProjectPath}
+            - Developer Scope: {snapshot.DeveloperScope}
+            - Confirmed Developer Rules ({snapshot.FilteredTendencies.Count}): {(snapshot.FilteredTendencies.Count > 0 ? string.Join(", ", snapshot.FilteredTendencies.Select(kv => $"{kv.Key}={kv.Value:P0}")) : "None confirmed yet")}
+            - Active Struggle Signals ({snapshot.ActiveStruggles.Count}): {(snapshot.ActiveStruggles.Count > 0 ? string.Join("; ", snapshot.ActiveStruggles.Take(3)) : "None")}
 
             [Session Snapshot]
             {json}
@@ -51,10 +59,11 @@ public class CodexMcpPrompts
             [Top Workflow Sequence Recommendation]
             {temporalResult?.TopRecommendation ?? "No temporal sequence patterns yet."}
 
-            Instructions:
-            - Respect high-confidence developer tendencies.
-            - Pay special attention to any active struggle signals reported by DebuggingSentinel.
-            - Predict likely file paths or dependencies where applicable.
+            Assistant Guidance Protocol:
+            1. Start file inspections with `analyze_file_deep(filePath, detailLevel: "compact")` (~75% fewer tokens), escalating to `"standard"` or `"full"` only when needed.
+            2. Before modifying sensitive or shared files, consult `committee_vote` (with `filePath`) or `reason_over_code_changes` to avoid security regressions and align with team idioms.
+            3. Record explicit user preferences via `remember` so they become active rules immediately across future sessions.
+            4. Respect high-confidence developer tendencies and investigate any active struggle signals reported by DebuggingSentinel.
             """;
     }
 
@@ -67,9 +76,9 @@ public class CodexMcpPrompts
             You are conducting a thorough, multi-layered code review for this project.
 
             Review Criteria:
-            - Analyze structural complexity, AST correctness, and multi-language edge cases.
-            - Check against developer tendency patterns and past struggle areas.
-            - Provide actionable, AST-aware fix suggestions where applicable.
+            - Analyze structural complexity, AST correctness, taint flows, and multi-language edge cases.
+            - Run `committee_vote` (passing `filePath`) and inspect `securityFindings` + `constraintCheck` before approving edits.
+            - Check against developer tendency patterns, active struggles, and provide actionable, AST-aware fix suggestions (using `apply_fix` preview).
             """;
     }
 

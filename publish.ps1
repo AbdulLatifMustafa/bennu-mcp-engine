@@ -101,20 +101,49 @@ $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
 $psi.RedirectStandardError = $true
+$psi.CreateNoWindow = $true
 
 $proc = [System.Diagnostics.Process]::Start($psi)
-$proc.StandardInput.Write($headers + $json)
-$proc.StandardInput.Flush()
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+$inStream = $proc.StandardInput.BaseStream
+$outStream = $proc.StandardOutput.BaseStream
+$frameBytes = $utf8.GetBytes($headers + $json)
+$inStream.Write($frameBytes, 0, $frameBytes.Length)
+$inStream.Flush()
 
-$line1 = $proc.StandardOutput.ReadLine()
-$line2 = $proc.StandardOutput.ReadLine()
-$line3 = $proc.StandardOutput.ReadLine()
-try { $proc.Kill() } catch {}
+$deadline = [DateTime]::UtcNow.AddSeconds(15)
+$hdrBytes = New-Object System.Collections.Generic.List[byte]
+$one = New-Object byte[] 1
+while ([DateTime]::UtcNow -lt $deadline) {
+    $t = $outStream.ReadAsync($one, 0, 1)
+    if (-not $t.Wait(3000) -or $t.Result -le 0) { break }
+    $hdrBytes.Add($one[0])
+    $n = $hdrBytes.Count
+    if ($n -ge 4 -and $hdrBytes[$n - 4] -eq 13 -and $hdrBytes[$n - 3] -eq 10 -and $hdrBytes[$n - 2] -eq 13 -and $hdrBytes[$n - 1] -eq 10) { break }
+}
 
-if ($line1 -and $line1.StartsWith("Content-Length:")) {
-    Write-Host "[SUCCESS] Smoke Test Passed! Responsive stdio output framing verified." -ForegroundColor Green
+$hdrText = $utf8.GetString($hdrBytes.ToArray())
+$bodyMatched = $false
+if ($hdrText -match 'Content-Length:\s*(\d+)') {
+    $expectedLen = [int]$Matches[1]
+    $respBuf = New-Object byte[] $expectedLen
+    $off = 0
+    while ($off -lt $expectedLen -and [DateTime]::UtcNow -lt $deadline) {
+        $rt = $outStream.ReadAsync($respBuf, $off, ($expectedLen - $off))
+        if (-not $rt.Wait(3000) -or $rt.Result -le 0) { break }
+        $off += $rt.Result
+    }
+    $bodyMatched = ($off -eq $expectedLen)
+}
+
+$inStream.Close()
+$null = $proc.WaitForExit(3000)
+try { if (-not $proc.HasExited) { $proc.Kill() } } catch {}
+
+if ($hdrText.StartsWith("Content-Length:") -and $bodyMatched) {
+    Write-Host "[SUCCESS] Smoke Test Passed! Exact Content-Length stdio framing verified." -ForegroundColor Green
 } else {
-    Write-Host "[WARNING] Smoke test output framing did not return standard Content-Length header." -ForegroundColor Red
+    Write-Host "[WARNING] Smoke test output framing did not return complete Content-Length frame." -ForegroundColor Red
 }
 
 Write-Host "`n======================================================================" -ForegroundColor Green

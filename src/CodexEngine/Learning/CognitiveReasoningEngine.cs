@@ -306,10 +306,26 @@ public class CognitiveReasoningEngine
 
         foreach (var cand in candidateHypotheses)
         {
-            // 1. AST Syntax Check
-            var syntaxTree = CSharpSyntaxTree.ParseText(cand.Code);
-            var errors = syntaxTree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
-            double vScore = errors.Count == 0 ? 1.0 : Math.Max(0.0, 1.0 - (errors.Count * 0.25));
+            // 1. Language-aware AST Syntax Check (Roslyn for C#, native Tree-Sitter for 52 polyglot languages)
+            string lang = MultiAgentCommitteeReasoner.DetectLanguage(cand.Code, codeContext);
+            double vScore;
+            if (lang.Equals("csharp", StringComparison.OrdinalIgnoreCase))
+            {
+                var syntaxTree = CSharpSyntaxTree.ParseText(cand.Code);
+                var errors = syntaxTree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+                vScore = errors.Count == 0 ? 1.0 : Math.Max(0.0, 1.0 - (errors.Count * 0.25));
+            }
+            else if (!lang.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                var tsRoot = CodexEngine.Parser.TreeSitterNative.Parse(lang, cand.Code);
+                bool hasRootErr = tsRoot == null || string.Equals(tsRoot.Type, "ERROR", StringComparison.OrdinalIgnoreCase);
+                int errorNodes = CountTreeSitterErrors(tsRoot);
+                vScore = hasRootErr ? 0.3 : Math.Max(0.2, 1.0 - (errorNodes * 0.20));
+            }
+            else
+            {
+                vScore = 0.85;
+            }
 
             // 2. Developer Baseline Alignment
             double aScore = 0.5;
@@ -328,10 +344,20 @@ public class CognitiveReasoningEngine
                 if (count > 0) aScore = sumProb / count;
             }
 
-            // 3. Security Index
-            bool hasHardcodedSecrets = cand.Code.Contains("pass" + "word=") || cand.Code.Contains("AK" + "IA");
-            bool hasInsecureEval = cand.Code.Contains("eval(") || cand.Code.Contains("exec(");
-            double sScore = (hasHardcodedSecrets || hasInsecureEval) ? 0.1 : 1.0;
+            // 3. Multi-Language Security Evaluation (using Expert Registry + Generic Credential/SQL Scanner)
+            var secFindings = new List<CodexEngine.Parser.SecurityFinding>();
+            var expert = CodexEngine.Parser.ExpertSecurityAnalyzerRegistry.Resolve(lang, codeContext);
+            if (expert != null)
+                secFindings.AddRange(expert.Analyze(codeContext, cand.Code));
+            secFindings.AddRange(new CodexEngine.Parser.GenericExpertSecurityAnalyzer().Analyze(codeContext, cand.Code));
+
+            double secPenalty = secFindings.Sum(f => f.Severity.ToUpperInvariant() switch
+            {
+                "CRITICAL" => 0.70,
+                "HIGH" => 0.45,
+                _ => 0.15
+            });
+            double sScore = Math.Max(0.05, 1.0 - secPenalty);
 
             // 4. Hopfield Attractor Energy & Settlement
             var (settledEnergy, _) = SettleAttractorState(cand.Features);
@@ -390,5 +416,16 @@ public class CognitiveReasoningEngine
         string trajectory = $"Selected [{best.HypothesisId}] ({best.Description}) with confidence {best.SoftmaxProbability:P0} (Q-Score: {best.QScore:F2}, Entropy: {entropy:F2})";
 
         return new CognitiveReasoningResult(best.HypothesisId, sortedHypotheses, best.SoftmaxProbability, entropy, trajectory);
+    }
+
+    private static int CountTreeSitterErrors(CodexEngine.Parser.TreeSitterNode? node)
+    {
+        if (node == null) return 0;
+        int count = string.Equals(node.Type, "ERROR", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(node.Type, "MISSING", StringComparison.OrdinalIgnoreCase)
+            ? 1 : 0;
+        foreach (var child in node.Children)
+            count += CountTreeSitterErrors(child);
+        return count;
     }
 }

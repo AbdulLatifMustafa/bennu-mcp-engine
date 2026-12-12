@@ -78,6 +78,16 @@ public class TendencyStore
     /// the global community prior (Hierarchical Bayesian Cold-Start mitigation).
     /// </summary>
     public void Observe(string scope, string dimension, bool accepted)
+        => RecordObservation(scope, dimension, accepted, 1.0);
+
+    /// <summary>
+    /// Records an explicit developer or AI assistant directive with stronger Bayesian pseudo-count weight
+    /// so user-stated preferences immediately graduate past the Confidence >= 20 noise gate.
+    /// </summary>
+    public void ObserveExplicitDirective(string scope, string dimension, bool accepted, double explicitWeight = 18.0)
+        => RecordObservation(scope, dimension, accepted, Math.Max(1.0, explicitWeight));
+
+    private void RecordObservation(string scope, string dimension, bool accepted, double weight)
     {
         if (string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(dimension)) return;
 
@@ -90,13 +100,13 @@ public class TendencyStore
             _ =>
             {
                 var t = BuildSeedTendency(dimension, scope);
-                t.Observe(accepted);
+                t.Observe(accepted, weight);
                 return (t, now);
             },
-            // ── EXISTING tendency: standard Bayesian update ────────────────────
+            // ── EXISTING tendency: Bayesian update with explicit or passive weight ─
             (_, existing) =>
             {
-                existing.Tendency.Observe(accepted);
+                existing.Tendency.Observe(accepted, weight);
                 return (existing.Tendency, now);
             });
 

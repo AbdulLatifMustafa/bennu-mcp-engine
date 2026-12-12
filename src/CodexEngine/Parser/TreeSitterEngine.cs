@@ -109,16 +109,16 @@ public class TreeSitterEngine
                     break;
                 case "unsafe":
                     stylePatterns.Add("unsafe_blocks");
-                    securityFindings.Add(new SecurityFinding("SEC005_UNSAFE_BLOCK", $"Unsafe block detected at line {match.LineNumber}", match.LineNumber, "Medium"));
+                    securityFindings.Add(new SecurityFinding("SEC005_UNSAFE_BLOCK", $"Unsafe block detected at line {match.LineNumber}", match.LineNumber, "Medium", Language: langLower, FilePath: filePath));
                     break;
                 case "secret.match":
-                    securityFindings.Add(new SecurityFinding("SEC001_HARDCODED_SECRET", $"Hardcoded secret token detected at line {match.LineNumber}", match.LineNumber, "High"));
+                    securityFindings.Add(new SecurityFinding("SEC001_HARDCODED_SECRET", $"Hardcoded secret token detected at line {match.LineNumber}", match.LineNumber, "High", Language: langLower, FilePath: filePath));
                     break;
                 case "sql.risk":
-                    securityFindings.Add(new SecurityFinding("SEC002_SQL_INJECTION", $"Dynamic SQL string concatenation at line {match.LineNumber}", match.LineNumber, "High"));
+                    securityFindings.Add(new SecurityFinding("SEC002_SQL_INJECTION", $"Dynamic SQL string concatenation at line {match.LineNumber}", match.LineNumber, "High", Language: langLower, FilePath: filePath));
                     break;
                 case "insecure.eval":
-                    securityFindings.Add(new SecurityFinding("SEC004_INSECURE_EVAL", $"Insecure dynamic execution (eval/exec) at line {match.LineNumber}", match.LineNumber, "Critical"));
+                    securityFindings.Add(new SecurityFinding("SEC004_INSECURE_EVAL", $"Insecure dynamic execution (eval/exec) at line {match.LineNumber}", match.LineNumber, "Critical", Language: langLower, FilePath: filePath));
                     break;
             }
         }
@@ -237,26 +237,43 @@ public class TreeSitterEngine
         }
     }
 
+    private static int ResolveExactLine(string nodeText, int baseStartLine, string pattern)
+    {
+        if (string.IsNullOrEmpty(nodeText)) return baseStartLine;
+        var lines = nodeText.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (Regex.IsMatch(lines[i], pattern))
+                return baseStartLine + i;
+        }
+        return baseStartLine;
+    }
+
     private static void FallbackSecurityMatch(TreeSitterNode node, List<TreeSitterQueryMatch> matches)
     {
-        string textLower = node.Text.ToLowerInvariant();
-
-        if ((node.Type == "string_literal" || node.Type.Contains("string")) &&
-            (textLower.Contains("password") || textLower.Contains("secret") ||
-             textLower.Contains("apikey") || textLower.Contains("token") ||
-             textLower.Contains("bearer")))
+        // Only evaluate expression/leaf-level nodes or single-line nodes so whole-file containers do not shadow exact line numbers
+        bool isLeafOrSingleLine = node.Children.Count == 0 || node.StartLine == node.EndLine;
+        if (isLeafOrSingleLine)
         {
-            matches.Add(new TreeSitterQueryMatch("secret.match", node.Text, node.StartLine, node.Type));
-        }
+            bool isStringNode = node.Type == "string_literal" || node.Type.Contains("string");
+            if (isStringNode &&
+                (Regex.IsMatch(node.Text, @"(?i)(password|secret|api[_-]?key|token|bearer)\s*[:=]\s*['""`]?[^\s'""`]{6,}") ||
+                 Regex.IsMatch(node.Text, @"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{30,}|xox[bp]-[A-Za-z0-9\-]{12,})\b")))
+            {
+                matches.Add(new TreeSitterQueryMatch("secret.match", node.Text, node.StartLine, node.Type));
+            }
 
-        if (Regex.IsMatch(node.Text, @"(?i)select\s+.*\s+from\s+.*['""]\s*\+"))
-        {
-            matches.Add(new TreeSitterQueryMatch("sql.risk", node.Text, node.StartLine, node.Type));
-        }
+            if (Regex.IsMatch(node.Text, @"(?i)(select\s+.+\s+from|insert\s+into|update\s+.+\s+set|delete\s+from)\b.*['""]\s*\+"))
+            {
+                int exactLine = ResolveExactLine(node.Text, node.StartLine, @"(?i)(select|insert|update|delete)\b");
+                matches.Add(new TreeSitterQueryMatch("sql.risk", node.Text, exactLine, node.Type));
+            }
 
-        if (Regex.IsMatch(node.Text, @"\b(eval|exec)\s*\("))
-        {
-            matches.Add(new TreeSitterQueryMatch("insecure.eval", node.Text, node.StartLine, node.Type));
+            if (Regex.IsMatch(node.Text, @"\b(eval|exec)\s*\("))
+            {
+                int exactLine = ResolveExactLine(node.Text, node.StartLine, @"\b(eval|exec)\s*\(");
+                matches.Add(new TreeSitterQueryMatch("insecure.eval", node.Text, exactLine, node.Type));
+            }
         }
 
         foreach (var child in node.Children)

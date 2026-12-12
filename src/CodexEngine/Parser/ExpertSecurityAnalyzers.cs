@@ -16,6 +16,14 @@ namespace CodexEngine.Parser;
 
 file static class Rule
 {
+    private static readonly Regex SecretAssignRegex = new(
+        @"(?i)\b(api[_-]?key|api[_-]?token|secret[_-]?key|secret|password|passwd|access[_-]?token|auth[_-]?token|client[_-]?secret|bearer|token)\b\s*[:=]\s*['""`]([^'""`\r\n]{8,})['""`]",
+        RegexOptions.Compiled);
+
+    private static readonly Regex KnownTokenPrefixRegex = new(
+        @"\b(?:gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9\-_]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{30,}|xox[bp]-[A-Za-z0-9\-]{12,})\b",
+        RegexOptions.Compiled);
+
     /// <summary>
     /// Create a SecurityFinding from a regex match on a single code line.
     /// Captures line number, severity, CWE and fix automatically.
@@ -32,6 +40,50 @@ file static class Rule
         => new(ruleId, message, lineNum, severity, language, filePath,
                new SourceSpan(lineNum, 0, lineNum, lineLen),
                AnalysisReality.Heuristic, confidence);
+
+    /// <summary>Computes Shannon entropy (bits per character) for credential string scoring.</summary>
+    public static double ShannonEntropy(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return 0.0;
+        var counts = new Dictionary<char, int>();
+        foreach (char c in value)
+            counts[c] = counts.TryGetValue(c, out int n) ? n + 1 : 1;
+
+        double entropy = 0.0;
+        double len = value.Length;
+        foreach (int count in counts.Values)
+        {
+            double p = count / len;
+            entropy -= p * Math.Log2(p);
+        }
+        return entropy;
+    }
+
+    /// <summary>Detects hardcoded secret assignments or high-confidence provider token prefixes on a line.</summary>
+    public static bool HasHardcodedCredential(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        if (KnownTokenPrefixRegex.IsMatch(line)) return true;
+
+        var m = SecretAssignRegex.Match(line);
+        if (!m.Success) return false;
+
+        string literal = m.Groups[2].Value;
+        if (literal.Contains("REPLACE", StringComparison.OrdinalIgnoreCase) ||
+            literal.Contains("YOUR_", StringComparison.OrdinalIgnoreCase) ||
+            literal == "********")
+            return false;
+
+        return ShannonEntropy(literal) >= 2.4 || literal.Length >= 10;
+    }
+
+    /// <summary>Detects dynamic SQL assembly using string concatenation, interpolation, or format operators.</summary>
+    public static bool HasDynamicSqlBuild(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        return Regex.IsMatch(line, @"(?i)(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+.+\s+SET|DELETE\s+FROM)\b.*(?:['""]\s*\+|\+\s*[a-zA-Z_]|%s|\.format\s*\()")
+            || Regex.IsMatch(line, @"(?i)f['""][^'""]*(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+.+\s+SET|DELETE\s+FROM)\b");
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -310,6 +362,7 @@ public class PythonExpertSecurityAnalyzer : SecurityAnalyzer
     {
         var findings = new List<SecurityFinding>();
         var lines    = codeContent.Split('\n');
+        var dynamicSqlVars = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 0; i < lines.Length; i++)
         {
@@ -318,10 +371,27 @@ public class PythonExpertSecurityAnalyzer : SecurityAnalyzer
             int    ln   = i + 1;
             int    len  = raw.Length;
 
-            // Hardcoded secret
-            if (Regex.IsMatch(line, @"(?i)(api[_-]?key|secret[_-]?key|secret|password|access[_-]?token|bearer)\s*[:=]\s*['""][^'""]{8,}['""]"))
+            // Hardcoded secret (variable name match + Shannon entropy / token prefix)
+            if (Rule.HasHardcodedCredential(line))
                 findings.Add(Rule.Make("SEC001_HARDCODED_SECRET",
-                    "CWE-798: Hardcoded secret — use os.environ or python-decouple.", ln, len, "High", "python", filePath, 0.88));
+                    "CWE-798: Hardcoded secret or API token — use os.environ or a secrets manager.", ln, len, "High", "python", filePath, 0.92));
+
+            // SQL injection — track dynamically constructed SQL variables and direct execute calls
+            var sqlVarAssign = Regex.Match(line, @"^([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$");
+            if (sqlVarAssign.Success && Rule.HasDynamicSqlBuild(sqlVarAssign.Groups[2].Value))
+            {
+                dynamicSqlVars.Add(sqlVarAssign.Groups[1].Value);
+                findings.Add(Rule.Make("SEC002_SQL_INJECTION",
+                    $"CWE-89: Dynamic SQL query constructed via concatenation/formatting into '{sqlVarAssign.Groups[1].Value}' — use parameterized placeholders.",
+                    ln, len, "High", "python", filePath, 0.91));
+            }
+            else if (Regex.IsMatch(line, @"(?i)(execute|executemany|query)\s*\(") &&
+                     (Rule.HasDynamicSqlBuild(line) || dynamicSqlVars.Any(v => Regex.IsMatch(line, @"\b" + Regex.Escape(v) + @"\b"))))
+            {
+                findings.Add(Rule.Make("SEC002_SQL_INJECTION",
+                    "CWE-89: SQL execution receives dynamically constructed query — pass parameterized tuple/dict arguments instead.",
+                    ln, len, "Critical", "python", filePath, 0.94));
+            }
 
             // eval / exec
             if (Regex.IsMatch(line, @"\b(eval|exec)\s*\("))
@@ -349,15 +419,6 @@ public class PythonExpertSecurityAnalyzer : SecurityAnalyzer
                 findings.Add(Rule.Make("SEC007_OS_INJECTION",
                     "CWE-78: os.system/popen passes string to shell — use subprocess list syntax with shell=False.",
                     ln, len, "Critical", "python", filePath, 0.90));
-
-            // SQL injection — f-string / % / format into query
-            if (Regex.IsMatch(line, @"(?i)(execute|executemany|query)\s*\(") &&
-                (Regex.IsMatch(line, @"f['""].*SELECT|f['""].*WHERE") ||
-                 Regex.IsMatch(line, @""".*%s.*"".*%\s*\(") ||
-                 (line.Contains("% ") && Regex.IsMatch(line, @"(?i)(SELECT|INSERT|UPDATE|DELETE)"))))
-                findings.Add(Rule.Make("SEC002_SQL_INJECTION",
-                    "CWE-89: SQL built with f-string or % formatting — use parameterized queries (?, %s) with parameter tuple.",
-                    ln, len, "Critical", "python", filePath, 0.93));
 
             // XML XXE — ElementTree / lxml / minidom without defused
             if (Regex.IsMatch(line, @"(?i)(ET\.parse|etree\.parse|minidom\.parseString|lxml\.etree\.parse)\s*\(") &&
@@ -1061,8 +1122,8 @@ public class GenericExpertSecurityAnalyzer : SecurityAnalyzer
             int    ln   = i + 1;
             int    len  = raw.Length;
 
-            // Universal: hardcoded secrets (any language)
-            if (Regex.IsMatch(line, @"(?i)(api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|private[_-]?key)\s*[:=]\s*['""`][^'""` \n]+['""`]"))
+            // Universal: hardcoded secrets (any language, using token prefix + entropy gate)
+            if (Rule.HasHardcodedCredential(line))
                 findings.Add(Rule.Make("SEC001_HARDCODED_SECRET",
                     "CWE-798: Hardcoded secret/credential detected — use environment variables or a secrets management system.",
                     ln, len, "CRITICAL", ext.TrimStart('.') is { Length: > 0 } l ? l : "generic", filePath, 0.95));

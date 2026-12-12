@@ -366,7 +366,7 @@ public partial class UnifiedIntelligencePipeline
     {
         try
         {
-            var committeeResult = _committee.EvaluateProposal(filePath, codeContent);
+            var committeeResult = _committee.EvaluateProposal(filePath, codeContent, filePath);
 
             if (contrastiveLossRes != null && contrastiveLossRes.InfoNceLoss > 0.5)
             {
@@ -488,13 +488,16 @@ public partial class UnifiedIntelligencePipeline
         }
     }
 
-    private void RunPersistence(string filePath, string codeContent, string contentHash, IReadOnlyList<string> allStylePatterns, IReadOnlyList<SecurityFinding> allSecurityFindings, SemanticEnrichment? semanticEnrichment, CausalChain? dataFlowImpact, CommitteeDecisionResult? committeeResult, IntentRecognitionResult? intentResult, DateTime now, string fileName)
+    private void RunPersistence(string filePath, string codeContent, string contentHash, IReadOnlyList<string> allStylePatterns, IReadOnlyList<SecurityFinding> allSecurityFindings, SemanticEnrichment? semanticEnrichment, CausalChain? dataFlowImpact, CommitteeDecisionResult? committeeResult, IntentRecognitionResult? intentResult, DateTime now, string fileName, UnifiedIntelligenceReport? fullReport = null)
     {
         try
         {
             string contentHashForCache = ShortHasher.ComputeShortHash(codeContent);
             string? semEnrichJson = semanticEnrichment != null
                 ? JsonSerializer.Serialize(semanticEnrichment)
+                : null;
+            string? fullReportJson = fullReport != null
+                ? JsonSerializer.Serialize(fullReport)
                 : null;
             int analysisVersion = GetCacheVersion();
             _writeBatcher?.Enqueue(new UpsertFileAnalysisCacheOp(
@@ -509,7 +512,8 @@ public partial class UnifiedIntelligencePipeline
                 committeeResult?.FinalApproved == true ? "APPROVED" : "REJECTED",
                 committeeResult?.WeightedApprovalScore ?? 0.0,
                 intentResult?.PrimaryIntent.ToString() ?? "Unknown",
-                now
+                now,
+                fullReportJson
             ));
         }
         catch (Exception ex)

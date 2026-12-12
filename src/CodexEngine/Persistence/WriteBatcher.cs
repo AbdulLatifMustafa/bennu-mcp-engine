@@ -288,12 +288,12 @@ public class WriteBatcher : BackgroundService
                             INSERT INTO file_analysis_cache
                                 (project_path, file_path, content_hash, risk_score,
                                  security_findings, style_patterns, semantic_enrichment,
-                                 analysis_version, committee_verdict, committee_score,
+                                 full_report_json, analysis_version, committee_verdict, committee_score,
                                  intent, analyzed_at)
                             VALUES
                                 (@project_path, @file_path, @content_hash, @risk_score,
                                  @security_findings, @style_patterns, @semantic_enrichment,
-                                 @analysis_version, @committee_verdict, @committee_score,
+                                 @full_report_json, @analysis_version, @committee_verdict, @committee_score,
                                  @intent, @analyzed_at)
                             ON CONFLICT(project_path, file_path) DO UPDATE SET
                                 content_hash         = excluded.content_hash,
@@ -301,6 +301,7 @@ public class WriteBatcher : BackgroundService
                                 security_findings    = excluded.security_findings,
                                 style_patterns       = excluded.style_patterns,
                                 semantic_enrichment  = excluded.semantic_enrichment,
+                                full_report_json     = excluded.full_report_json,
                                 analysis_version     = excluded.analysis_version,
                                 committee_verdict    = excluded.committee_verdict,
                                 committee_score      = excluded.committee_score,
@@ -313,6 +314,7 @@ public class WriteBatcher : BackgroundService
                             ("@security_findings",    cache.SecurityFindingsJson),
                             ("@style_patterns",       cache.StylePatternsJson),
                             ("@semantic_enrichment",  (object?)cache.SemanticEnrichmentJson ?? DBNull.Value),
+                            ("@full_report_json",     (object?)cache.FullReportJson ?? DBNull.Value),
                             ("@analysis_version",     cache.AnalysisVersion),
                             ("@committee_verdict",    cache.CommitteeVerdict),
                             ("@committee_score",      cache.CommitteeScore),

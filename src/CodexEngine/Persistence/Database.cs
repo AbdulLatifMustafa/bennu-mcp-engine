@@ -151,6 +151,7 @@ public class Database
                 security_findings    TEXT NOT NULL,  -- JSON array
                 style_patterns       TEXT NOT NULL,  -- JSON array
                 semantic_enrichment  TEXT,           -- JSON (nullable)
+                full_report_json     TEXT,           -- Full UnifiedIntelligenceReport JSON (nullable)
                 analysis_version     INTEGER NOT NULL DEFAULT 1,
                 committee_verdict    TEXT NOT NULL,
                 committee_score      REAL NOT NULL,
@@ -213,6 +214,30 @@ public class Database
         ";
 
         command.ExecuteNonQuery();
+
+        // Idempotent schema migration for pre-existing databases
+        try
+        {
+            using var pragmaCmd = connection.CreateCommand();
+            pragmaCmd.CommandText = "PRAGMA table_info(file_analysis_cache);";
+            using var reader = pragmaCmd.ExecuteReader();
+            bool hasFullReportCol = false;
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "full_report_json", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasFullReportCol = true;
+                    break;
+                }
+            }
+            if (!hasFullReportCol)
+            {
+                using var alterCmd = connection.CreateCommand();
+                alterCmd.CommandText = "ALTER TABLE file_analysis_cache ADD COLUMN full_report_json TEXT;";
+                alterCmd.ExecuteNonQuery();
+            }
+        }
+        catch { }
     }
 
     /// <summary>Performs SQLite VACUUM maintenance to optimize database storage.</summary>

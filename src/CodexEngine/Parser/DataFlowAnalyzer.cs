@@ -55,7 +55,19 @@ public class DataFlowAnalyzer
 
     private static readonly HashSet<string> TaintSinks = new(StringComparer.OrdinalIgnoreCase)
     {
-        "eval", "exec", "SqlCommand", "ExecuteNonQuery", "db.query", "system", "Process.Start"
+        "eval", "exec", "SqlCommand", "ExecuteNonQuery", "FromSqlRaw", "ExecuteSqlRaw",
+        "db.query", "execute", "executemany", "system", "popen", "Process.Start", "subprocess.run"
+    };
+
+    private static readonly HashSet<string> SqlSinks = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SqlCommand", "ExecuteNonQuery", "FromSqlRaw", "ExecuteSqlRaw", "db.query", "execute", "executemany"
+    };
+
+    private static readonly HashSet<string> TrustedParameterNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "self", "cls", "this", "cursor", "conn", "connection", "connectionString", "connString",
+        "db", "session", "ctx", "context", "logger", "log", "cancellationToken", "ct", "config"
     };
 
     private static readonly HashSet<string> Sanitizers = new(StringComparer.OrdinalIgnoreCase)
@@ -63,8 +75,27 @@ public class DataFlowAnalyzer
         "SqlParameter", "AddWithValue", "HtmlEncode", "Uri.EscapeDataString", "SanitizeSql", "EscapeData", "int.Parse", "int.TryParse"
     };
 
+    private static string ExtractFirstArgument(string argText)
+    {
+        int depth = 0;
+        bool inSingle = false, inDouble = false;
+        for (int i = 0; i < argText.Length; i++)
+        {
+            char c = argText[i];
+            if (c == '\'' && !inDouble) inSingle = !inSingle;
+            else if (c == '"' && !inSingle) inDouble = !inDouble;
+            else if (!inSingle && !inDouble)
+            {
+                if (c == '(' || c == '[' || c == '{') depth++;
+                else if (c == ')' || c == ']' || c == '}') depth--;
+                else if (c == ',' && depth == 0) return argText[..i].Trim();
+            }
+        }
+        return argText.Trim();
+    }
+
     /// <summary>
-    /// Performs data flow taint tracking across Control Flow Graph nodes.
+    /// Performs data flow taint tracking across Control Flow Graph nodes with exact variable origin provenance and assignment propagation.
     /// Formula: Taint_IN[n] = U Taint_OUT[p]; Taint_OUT[n] = GEN[n] U (Taint_IN[n] \ KILL[n])
     /// </summary>
     public TaintResult TrackTaint(string code, string language)
@@ -74,11 +105,13 @@ public class DataFlowAnalyzer
             return new TaintResult(Array.Empty<TaintPathRecord>(), Array.Empty<SecurityFinding>());
         }
 
+        string normLang = string.IsNullOrWhiteSpace(language) ? "generic" : language.Trim().ToLowerInvariant();
         var lines = code.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var taintPaths = new List<TaintPathRecord>();
         var securityFindings = new List<SecurityFinding>();
 
-        var activeTaints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Maps each currently tainted variable -> root source identifier
+        var taintOrigins = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 0; i < lines.Length; i++)
         {
@@ -86,57 +119,122 @@ public class DataFlowAnalyzer
             string trimmed = line.Trim();
             int lineNumber = i + 1;
 
-            if (string.IsNullOrEmpty(trimmed)) continue;
+            if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith("#") || trimmed.StartsWith("//"))
+                continue;
 
-            // Check GEN (Taint Sources) - using word boundary Regex to avoid false positives (e.g. requesting -> request)
+            // Extract candidate untrusted parameters from function definitions
+            var sigMatch = Regex.Match(trimmed, @"^(?:(?:async\s+)?def|func|function|(?:public|private|internal|protected)?\s*(?:static\s+)?(?:async\s+)?[\w<>\[\]?]+\s+)\s*\w+\s*\(([^)]*)\)");
+            if (sigMatch.Success)
+            {
+                foreach (var paramPart in sigMatch.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string declPart = paramPart.Split(':', '=')[0].Trim();
+                    var tokens = Regex.Matches(declPart, @"\b[a-zA-Z_][a-zA-Z0-9_]*\b");
+                    if (tokens.Count > 0)
+                    {
+                        string pName = tokens[tokens.Count - 1].Value;
+                        if (pName.Length >= 3 && !TrustedParameterNames.Contains(pName))
+                            taintOrigins[pName] = pName;
+                    }
+                }
+            }
+
+            bool lineHasSanitizer = Sanitizers.Any(san => Regex.IsMatch(trimmed, @"\b" + Regex.Escape(san) + @"\b", RegexOptions.IgnoreCase));
+
+            // Check GEN (Explicit Taint Sources)
             foreach (var src in TaintSources)
             {
-                string pattern = @"\b" + Regex.Escape(src) + @"\b";
-                if (Regex.IsMatch(trimmed, pattern, RegexOptions.IgnoreCase))
+                if (Regex.IsMatch(trimmed, @"\b" + Regex.Escape(src) + @"\b", RegexOptions.IgnoreCase) && !lineHasSanitizer)
                 {
-                    activeTaints.Add(src);
+                    taintOrigins.TryAdd(src, src);
                 }
             }
 
-            // Check KILL (Sanitizers) - selectively remove sanitized variables (Issue 22 & 15)
-            foreach (var san in Sanitizers)
+            // Check KILL (Sanitizers) before assignment propagation so sanitized outputs stay clean
+            if (lineHasSanitizer)
             {
-                string pattern = @"\b" + Regex.Escape(san) + @"\b";
-                if (Regex.IsMatch(trimmed, pattern, RegexOptions.IgnoreCase))
+                var toRemove = taintOrigins.Keys.Where(t => Regex.IsMatch(trimmed, @"\b" + Regex.Escape(t) + @"\b", RegexOptions.IgnoreCase)).ToList();
+                foreach (var varToRemove in toRemove)
                 {
-                    var toRemove = activeTaints.Where(t => Regex.IsMatch(trimmed, @"\b" + Regex.Escape(t) + @"\b", RegexOptions.IgnoreCase)).ToList();
-                    foreach (var varToRemove in toRemove)
-                    {
-                        activeTaints.Remove(varToRemove);
-                    }
-                    if (toRemove.Count == 0 && activeTaints.Count > 0)
-                    {
-                        // Default sanitizer removes first active taint if no variable specified
-                        activeTaints.Remove(activeTaints.First());
-                    }
+                    taintOrigins.Remove(varToRemove);
+                }
+                if (toRemove.Count == 0 && taintOrigins.Count > 0)
+                {
+                    taintOrigins.Remove(taintOrigins.Keys.First());
+                }
+
+                var sanitizedAssign = Regex.Match(trimmed, @"^(?:(?:const|let|var|string)\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)");
+                if (sanitizedAssign.Success)
+                {
+                    taintOrigins.Remove(sanitizedAssign.Groups[1].Value);
+                }
+            }
+            else
+            {
+                // Intra-procedural assignment propagation: lhs = ... tainted_var ...
+                var assignMatch = Regex.Match(trimmed, @"^(?:(?:const|let|var|string)\s+)?([a-zA-Z_][a-zA-Z0-9_]*)\s*=(?!=)\s*(.+)$");
+                if (assignMatch.Success)
+                {
+                    string lhs = assignMatch.Groups[1].Value;
+                    string rhs = assignMatch.Groups[2].Value;
+                    string? origin = taintOrigins
+                        .FirstOrDefault(kv => Regex.IsMatch(rhs, @"\b" + Regex.Escape(kv.Key) + @"\b", RegexOptions.IgnoreCase))
+                        .Value;
+
+                    if (origin != null)
+                        taintOrigins[lhs] = origin;
+                    else
+                        taintOrigins.Remove(lhs); // clean re-assignment kills prior taint on lhs
                 }
             }
 
-            // Check Sinks - using word boundary Regex to avoid false positives (e.g. executing -> exec, evaluating -> eval)
-            if (activeTaints.Count > 0)
+            // Check Sinks - inspect actual arguments passed to the sink call
+            if (taintOrigins.Count > 0)
             {
                 foreach (var sink in TaintSinks)
                 {
-                    string pattern = @"\b" + Regex.Escape(sink) + @"\b";
-                    if (Regex.IsMatch(trimmed, pattern, RegexOptions.IgnoreCase))
-                    {
-                        foreach (var taintedVar in activeTaints)
-                        {
-                            taintPaths.Add(new TaintPathRecord(taintedVar, sink, lineNumber, lineNumber, "High"));
+                    string sinkCallPattern = @"(?:\b|\.)" + Regex.Escape(sink) + @"\s*\(([^)]*)\)";
+                    var sinkMatch = Regex.Match(trimmed, sinkCallPattern, RegexOptions.IgnoreCase);
+                    if (!sinkMatch.Success) continue;
 
-                            if (sink.Equals("eval", StringComparison.OrdinalIgnoreCase) || sink.Equals("exec", StringComparison.OrdinalIgnoreCase))
-                            {
-                                securityFindings.Add(new SecurityFinding("SEC004_INSECURE_EVAL", $"Tainted data '{taintedVar}' flows to insecure sink '{sink}' at line {lineNumber}", lineNumber, "Critical"));
-                            }
-                            else
-                            {
-                                securityFindings.Add(new SecurityFinding("SEC002_SQL_INJECTION", $"Tainted data '{taintedVar}' flows to un-sanitized sink '{sink}' at line {lineNumber}", lineNumber, "High"));
-                            }
+                    string fullArgs = sinkMatch.Groups[1].Value;
+                    bool isSqlSink = SqlSinks.Contains(sink);
+                    string targetExpr = isSqlSink ? ExtractFirstArgument(fullArgs) : fullArgs;
+
+                    // Parameterized query check (multi-argument execute or SQL @param placeholders without '+')
+                    if (isSqlSink && !targetExpr.Contains('+') &&
+                        (fullArgs.Contains(',') || Regex.IsMatch(targetExpr, @"@[a-zA-Z_]\w*|\?")))
+                    {
+                        continue;
+                    }
+
+                    var matchedOrigins = taintOrigins
+                        .Where(kv => Regex.IsMatch(targetExpr, @"\b" + Regex.Escape(kv.Key) + @"\b", RegexOptions.IgnoreCase))
+                        .Select(kv => kv.Value)
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+
+                    foreach (var originVar in matchedOrigins)
+                    {
+                        taintPaths.Add(new TaintPathRecord(originVar, sink, lineNumber, lineNumber, "High"));
+
+                        if (sink.Equals("eval", StringComparison.OrdinalIgnoreCase) || sink.Equals("exec", StringComparison.OrdinalIgnoreCase))
+                        {
+                            securityFindings.Add(new SecurityFinding(
+                                "SEC004_INSECURE_EVAL",
+                                $"Tainted data '{originVar}' flows to insecure sink '{sink}' at line {lineNumber}",
+                                lineNumber,
+                                "Critical",
+                                Language: normLang));
+                        }
+                        else
+                        {
+                            securityFindings.Add(new SecurityFinding(
+                                "SEC002_SQL_INJECTION",
+                                $"Tainted data '{originVar}' flows to un-sanitized sink '{sink}' at line {lineNumber}",
+                                lineNumber,
+                                "High",
+                                Language: normLang));
                         }
                     }
                 }
@@ -151,7 +249,7 @@ public class DataFlowAnalyzer
                         var targetSymbol = ProjectSymbolIndex.Resolve(fnName, language, "");
                         if (targetSymbol != null)
                         {
-                            foreach (var taintedVar in activeTaints)
+                            foreach (var taintedVar in taintOrigins.Values.Distinct(StringComparer.OrdinalIgnoreCase))
                             {
                                 taintPaths.Add(new TaintPathRecord(taintedVar, $"{targetSymbol.FilePath}::{targetSymbol.Name}", lineNumber, lineNumber, "Medium"));
                             }
