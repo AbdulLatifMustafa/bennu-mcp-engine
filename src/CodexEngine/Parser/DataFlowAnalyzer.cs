@@ -302,6 +302,8 @@ public class DataFlowAnalyzer
 
         affectedVars = affectedVars.Distinct().ToList();
 
+        var affectedVarSet = new HashSet<string>(affectedVars, StringComparer.OrdinalIgnoreCase);
+
         if (!string.IsNullOrWhiteSpace(fullFileContent))
         {
             var lines = fullFileContent.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
@@ -309,11 +311,15 @@ public class DataFlowAnalyzer
             {
                 string line = lines[i];
                 int lineNum = i + 1;
-                foreach (var v in affectedVars)
+                if (affectedVarSet.Count > 0)
                 {
-                    if (line.Contains(v, StringComparison.OrdinalIgnoreCase))
+                    foreach (Match tok in Regex.Matches(line, @"\b[a-zA-Z_][a-zA-Z0-9_]{3,}\b"))
                     {
-                        affectedLines.Add(lineNum);
+                        if (affectedVarSet.Contains(tok.Value))
+                        {
+                            affectedLines.Add(lineNum);
+                            break;
+                        }
                     }
                 }
 

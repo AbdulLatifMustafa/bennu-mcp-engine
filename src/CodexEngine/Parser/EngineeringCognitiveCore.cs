@@ -52,31 +52,31 @@ public class EngineeringCognitiveCore
             Capabilities = DetermineCapabilities(languageId)
         };
 
-        // 3. Form and verify hypotheses
-        var declarations = _knowledgeGraph.EvidenceGraph.GetAllEvidences().OfType<DeclarationEvidence>().ToList();
+        // 3. Form and verify hypotheses (O(C + D) hash-indexed lookup)
+        var declarationsByName = _knowledgeGraph.EvidenceGraph.GetAllEvidences()
+            .OfType<DeclarationEvidence>()
+            .GroupBy(d => d.SymbolName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
         var calls = _knowledgeGraph.EvidenceGraph.GetAllEvidences().OfType<CallEvidence>().ToList();
 
         foreach (var call in calls)
         {
             bool hasMatch = false;
-            foreach (var decl in declarations)
+            if (declarationsByName.TryGetValue(call.CalleeName, out var matchedDecls))
             {
-                if (call.CalleeName.Equals(decl.SymbolName, StringComparison.OrdinalIgnoreCase))
+                foreach (var decl in matchedDecls)
                 {
                     hasMatch = true;
-                    // Form hypothesis: Call BindsTo Declaration
-                    string hypothesisId = $"hyp_{call.EvidenceId}_{decl.EvidenceId}";
-                    
                     // Create bindings relation
                     var bindsRel = new EvidenceRelation(
-                        $"rel_{Guid.NewGuid()}", RelationType.BindsTo, 
-                        call.EvidenceId, decl.EvidenceId, 
+                        $"rel_{Guid.NewGuid()}", RelationType.BindsTo,
+                        call.EvidenceId, decl.EvidenceId,
                         "Logical Binder", RelationStatus.PROVEN, 0.95);
-                    
+
                     _knowledgeGraph.RegisterRelation(bindsRel);
 
                     string status = _hypothesis.EvaluateCallHypothesis(
-                        _knowledgeGraph.EvidenceGraph, call.CallerSymbolId, decl.SymbolName, 
+                        _knowledgeGraph.EvidenceGraph, call.CallerSymbolId, decl.SymbolName,
                         out double conf, out var supporting);
 
                     verdict.Claims.Add(new ClaimVerdict
@@ -234,11 +234,37 @@ public class EngineeringCognitiveCore
             rootNode = new TreeSitterNode("source_file", sourceCode, 1, 0, 1, 0, Array.Empty<TreeSitterNode>());
         }
 
-        WalkAndEmit(rootNode, filePath, languageId, fileHash);
+        int emitted = 0;
+        WalkAndEmit(rootNode, filePath, filePath.Replace("\\", "/"), fileHash, ref emitted);
     }
 
-    private void WalkAndEmit(TreeSitterNode node, string filePath, string languageId, string fileHash)
+    private static string FirstHeaderLineSlice(string text)
     {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        int nl = text.IndexOf('\n');
+        string first = nl >= 0 ? text[..nl] : text;
+        return first.Length > 200 ? first[..200].Trim() : first.Trim();
+    }
+
+    private static ProvenanceNode CreateProvenanceNode(
+        string evId,
+        string filePath,
+        string normPath,
+        string fileHash,
+        ProvenanceSpan provSpan,
+        IReadOnlyList<string> engineTrace)
+    {
+        string nodeHash = $"{evId}|{normPath}|{fileHash}|{provSpan}|{string.Join(",", engineTrace)}|GENESIS_ROOT";
+        byte[] digest = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(nodeHash));
+        string cryptoHash = Convert.ToHexString(digest).ToLowerInvariant()[..16];
+        return new ProvenanceNode(evId, filePath, fileHash, provSpan, engineTrace, cryptoHash, "GENESIS_ROOT");
+    }
+
+    private void WalkAndEmit(TreeSitterNode node, string filePath, string normPath, string fileHash, ref int emitted)
+    {
+        const int MaxEvidencePerFile = 2500;
+        if (emitted >= MaxEvidencePerFile) return;
+
         var span = new SourceSpan(node.StartLine, node.StartColumn, node.EndLine, node.EndColumn);
         string prov = "AST Observer";
 
@@ -249,7 +275,7 @@ public class EngineeringCognitiveCore
         if (node.Type.Contains("function") || node.Type.Contains("method") || node.Type.Contains("class") || node.Type.Contains("struct"))
         {
             var kind = node.Type.Contains("class") ? SymbolKind.Class : (node.Type.Contains("struct") ? SymbolKind.Struct : SymbolKind.Method);
-            string name = node.Text.Split('\n')[0].Trim();
+            string name = FirstHeaderLineSlice(node.Text);
             if (name.Contains("func ")) name = name.Replace("func ", "");
             if (name.Contains("fn ")) name = name.Replace("fn ", "");
             if (name.StartsWith("def ")) name = name.Substring(4).Trim();
@@ -257,52 +283,48 @@ public class EngineeringCognitiveCore
             if (name.Contains("{")) name = name.Split('{')[0].Trim();
 
             string evId = $"ev_decl_{Guid.NewGuid():N}";
-            var nodeHash = $"{evId}|{filePath.Replace("\\", "/")}|{fileHash}|{provSpan}|{string.Join(",", engineTrace)}|GENESIS_ROOT";
-            using var sha = System.Security.Cryptography.SHA256.Create();
-            string cryptoHash = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(nodeHash))).ToLowerInvariant()[..16];
-            var provNode = new ProvenanceNode(evId, filePath, fileHash, provSpan, engineTrace, cryptoHash, "GENESIS_ROOT");
+            var provNode = CreateProvenanceNode(evId, filePath, normPath, fileHash, provSpan, engineTrace);
 
             var decl = new DeclarationEvidence(
-                evId, filePath, span, prov, 
+                evId, filePath, span, prov,
                 ResolutionStatus.RESOLVED, 0.95, name, kind,
                 ProvenanceNode: provNode);
             _knowledgeGraph.RegisterEvidence(filePath, decl);
+            emitted++;
         }
         else if (node.Type.Contains("call") || node.Type.Contains("invocation"))
         {
-            string name = node.Text.Split('(')[0].Trim();
+            string header = FirstHeaderLineSlice(node.Text);
+            string name = header.Split('(')[0].Trim();
             if (name.Contains(".")) name = name.Split('.').Last();
 
             string evId = $"ev_call_{Guid.NewGuid():N}";
-            var nodeHash = $"{evId}|{filePath.Replace("\\", "/")}|{fileHash}|{provSpan}|{string.Join(",", engineTrace)}|GENESIS_ROOT";
-            using var sha = System.Security.Cryptography.SHA256.Create();
-            string cryptoHash = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(nodeHash))).ToLowerInvariant()[..16];
-            var provNode = new ProvenanceNode(evId, filePath, fileHash, provSpan, engineTrace, cryptoHash, "GENESIS_ROOT");
+            var provNode = CreateProvenanceNode(evId, filePath, normPath, fileHash, provSpan, engineTrace);
 
             var call = new CallEvidence(
-                evId, filePath, span, prov, 
+                evId, filePath, span, prov,
                 ResolutionStatus.RESOLVED, 0.95, "caller_id", name, 0,
                 ProvenanceNode: provNode);
             _knowledgeGraph.RegisterEvidence(filePath, call);
+            emitted++;
         }
         else if (node.Type.Contains("assignment") || node.Type.Contains("pair"))
         {
             string evId = $"ev_assign_{Guid.NewGuid():N}";
-            var nodeHash = $"{evId}|{filePath.Replace("\\", "/")}|{fileHash}|{provSpan}|{string.Join(",", engineTrace)}|GENESIS_ROOT";
-            using var sha = System.Security.Cryptography.SHA256.Create();
-            string cryptoHash = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(nodeHash))).ToLowerInvariant()[..16];
-            var provNode = new ProvenanceNode(evId, filePath, fileHash, provSpan, engineTrace, cryptoHash, "GENESIS_ROOT");
+            var provNode = CreateProvenanceNode(evId, filePath, normPath, fileHash, provSpan, engineTrace);
 
             var assign = new AssignmentEvidence(
-                evId, filePath, span, prov, 
+                evId, filePath, span, prov,
                 ResolutionStatus.RESOLVED, 0.95, "left_var", "right_expr",
                 ProvenanceNode: provNode);
             _knowledgeGraph.RegisterEvidence(filePath, assign);
+            emitted++;
         }
 
         foreach (var child in node.Children)
         {
-            WalkAndEmit(child, filePath, languageId, fileHash);
+            if (emitted >= MaxEvidencePerFile) break;
+            WalkAndEmit(child, filePath, normPath, fileHash, ref emitted);
         }
     }
 }

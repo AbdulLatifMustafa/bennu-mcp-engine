@@ -198,11 +198,11 @@ public partial class UnifiedIntelligencePipeline
             return EmptyReport(filePath, scope);
         }
 
-        // Performance Optimization: Sample head and tail for massive generated files (>450KB) to prevent analysis timeouts (>30s)
-        if (codeContent.Length > 450_000)
+        // Performance Optimization: Sample head and tail for massive generated files (>250KB) to guarantee sub-5s SLA
+        if (codeContent.Length > 250_000)
         {
-            EngineLogStream.Log($"[LARGE FILE OPTIMIZATION] File size ({codeContent.Length / 1024} KB) exceeds 450KB threshold. Sampling head and tail for fast analysis.");
-            codeContent = string.Concat(codeContent.AsSpan(0, 200_000), "\n/* [TRUNCATED FOR ANALYSIS PERFORMANCE] */\n", codeContent.AsSpan(codeContent.Length - 200_000));
+            EngineLogStream.Log($"[LARGE FILE OPTIMIZATION] File size ({codeContent.Length / 1024} KB) exceeds 250KB threshold. Sampling head and tail for fast analysis.");
+            codeContent = string.Concat(codeContent.AsSpan(0, 110_000), "\n/* [TRUNCATED FOR ANALYSIS PERFORMANCE] */\n", codeContent.AsSpan(codeContent.Length - 110_000));
         }
 
         string contentHash = ShortHasher.ComputeShortHash(codeContent);

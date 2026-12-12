@@ -14,7 +14,13 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
 {
     public string LanguageId => "csharp";
 
-    private static MetadataReference GetCoreLibReference()
+    private static readonly Lazy<MetadataReference> CachedCoreLibRef = new(ResolveCoreLibReference);
+    private readonly object _ctxLock = new();
+    private readonly List<(string Key, SyntaxTree Tree, Compilation Compilation, SemanticModel Model)> _contextCache = new();
+
+    private static MetadataReference GetCoreLibReference() => CachedCoreLibRef.Value;
+
+    private static MetadataReference ResolveCoreLibReference()
     {
         // Use the runtime directory to locate system assemblies
         string runtimeDir = System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory();
@@ -47,10 +53,31 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
 
     private (SyntaxTree Tree, Compilation Compilation, SemanticModel Model) GetRoslynContext(string codeContent, string filePath)
     {
+        string key = $"{filePath}|{CodexEngine.Core.ShortHasher.ComputeShortHash(codeContent)}";
+        lock (_ctxLock)
+        {
+            for (int i = 0; i < _contextCache.Count; i++)
+            {
+                if (_contextCache[i].Key == key)
+                {
+                    var hit = _contextCache[i];
+                    return (hit.Tree, hit.Compilation, hit.Model);
+                }
+            }
+        }
+
         var tree = CSharpSyntaxTree.ParseText(codeContent, path: filePath);
         var mscorlib = GetCoreLibReference();
         var compilation = CSharpCompilation.Create("DynamicAnalysisAssembly", new[] { tree }, new[] { mscorlib });
         var model = compilation.GetSemanticModel(tree);
+
+        lock (_ctxLock)
+        {
+            if (_contextCache.Count >= 4)
+                _contextCache.RemoveAt(0);
+            _contextCache.Add((key, tree, compilation, model));
+        }
+
         return (tree, compilation, model);
     }
 
@@ -168,11 +195,15 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
         var scopes = new List<SemanticScope>();
         var declaredNames = new HashSet<string>(StringComparer.Ordinal);
         int maxDepth = 0;
+        const int MaxDetailedRefs = 2000;
 
-        foreach (var node in root.DescendantNodes())
+        void TraverseSemantic(SyntaxNode node, int depth, string currentCaller)
         {
-            int depth = node.Ancestors().Count(a => a is NamespaceDeclarationSyntax or FileScopedNamespaceDeclarationSyntax or TypeDeclarationSyntax or MethodDeclarationSyntax or BlockSyntax);
             if (depth > maxDepth) maxDepth = depth;
+            bool isScopeNode = node is NamespaceDeclarationSyntax or FileScopedNamespaceDeclarationSyntax
+                or TypeDeclarationSyntax or MethodDeclarationSyntax or BlockSyntax;
+            int childDepth = isScopeNode ? depth + 1 : depth;
+            string callerName = node is MethodDeclarationSyntax md ? md.Identifier.ValueText : currentCaller;
 
             if (node is TypeDeclarationSyntax or MethodDeclarationSyntax or PropertyDeclarationSyntax or ConstructorDeclarationSyntax or ParameterSyntax)
             {
@@ -209,11 +240,11 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
 
                     if (node is TypeDeclarationSyntax or MethodDeclarationSyntax)
                     {
-                        scopes.Add(new SemanticScope(sym.Name, kind, Math.Max(1, depth), node.DescendantNodes().OfType<ParameterSyntax>().Count()));
+                        scopes.Add(new SemanticScope(sym.Name, kind, Math.Max(1, childDepth), node.DescendantNodes().OfType<ParameterSyntax>().Count()));
                     }
                 }
             }
-            else if (node is IdentifierNameSyntax idNode)
+            else if (node is IdentifierNameSyntax idNode && refs.Count < MaxDetailedRefs)
             {
                 var info = model.GetSymbolInfo(idNode);
                 var sym = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
@@ -227,19 +258,23 @@ public class CSharpSemanticBackend : ILanguageSemanticBackend
                         declaredNames.Contains(sym.Name) ? sym.Name : sym.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
                 }
             }
-            else if (node is InvocationExpressionSyntax inv)
+            else if (node is InvocationExpressionSyntax inv && calls.Count < MaxDetailedRefs)
             {
                 var ls = tree.GetLineSpan(inv.Span);
-                string caller = inv.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.Identifier.ValueText ?? "global";
                 string callee = inv.Expression switch
                 {
                     MemberAccessExpressionSyntax ma => ma.Name.Identifier.ValueText,
                     IdentifierNameSyntax id => id.Identifier.ValueText,
                     _ => inv.Expression.ToString()
                 };
-                calls.Add(new SemanticCallEdge(caller, callee, ls.StartLinePosition.Line + 1));
+                calls.Add(new SemanticCallEdge(callerName, callee, ls.StartLinePosition.Line + 1));
             }
+
+            foreach (var child in node.ChildNodes())
+                TraverseSemantic(child, childDepth, callerName);
         }
+
+        TraverseSemantic(root, 0, "global");
 
         double confidence = decls.Count > 0 ? 0.98 : 0.70;
         return new SemanticEnrichment(
